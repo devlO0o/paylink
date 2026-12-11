@@ -9,7 +9,7 @@ class FundsHeldState extends PaymentState {
   }
 
   @Override
-  void sendToBiller(Payment payment) {
-    payment.changeState(new SentToBillerState());
+  PaymentState sendToBiller() {
+    return new SentToBillerState();
   }
 }

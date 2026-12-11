@@ -9,17 +9,17 @@ class SentToBillerState extends PaymentState {
   }
 
   @Override
-  void confirm(Payment payment, String billerRef) {
-    payment.changeState(new CompletedState());
+  PaymentState confirm(String billerRef) {
+    return new CompletedState();
   }
 
   @Override
-  void refuse(Payment payment, String reason) {
-    payment.changeState(new FailedState());
+  PaymentState refuse(String reason) {
+    return new FailedState();
   }
 
   @Override
-  void timeout(Payment payment) {
-    payment.changeState(new UnknownState());
+  PaymentState timeout() {
+    return new UnknownState();
   }
 }

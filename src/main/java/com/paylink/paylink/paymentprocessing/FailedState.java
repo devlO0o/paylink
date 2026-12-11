@@ -9,7 +9,7 @@ class FailedState extends PaymentState {
   }
 
   @Override
-  void refund(Payment payment) {
-    payment.changeState(new RefundedState());
+  PaymentState refund() {
+    return new RefundedState();
   }
 }

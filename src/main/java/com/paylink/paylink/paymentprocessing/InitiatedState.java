@@ -9,12 +9,12 @@ class InitiatedState extends PaymentState {
   }
 
   @Override
-  void holdFunds(Payment payment) {
-    payment.changeState(new FundsHeldState());
+  PaymentState holdFunds() {
+    return new FundsHeldState();
   }
 
   @Override
-  void reject(Payment payment, String reason) {
-    payment.changeState(new RejectedState());
+  PaymentState reject(String reason) {
+    return new RejectedState();
   }
 }

@@ -9,12 +9,12 @@ class UnknownState extends PaymentState {
   }
 
   @Override
-  void confirm(Payment payment, String billerRef) {
-    payment.changeState(new CompletedState());
+  PaymentState confirm(String billerRef) {
+    return new CompletedState();
   }
 
   @Override
-  void refuse(Payment payment, String reason) {
-    payment.changeState(new FailedState());
+  PaymentState refuse(String reason) {
+    return new FailedState();
   }
 }

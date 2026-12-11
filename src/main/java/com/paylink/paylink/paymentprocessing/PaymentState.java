@@ -1,35 +1,35 @@
 package com.paylink.paylink.paymentprocessing;
 
-/** Refuses every event; each state overrides only the events it allows. */
+/** Refuses every event; each state allows its own events by returning the next state. */
 abstract class PaymentState {
 
   abstract PaymentStatus status();
 
-  void holdFunds(Payment payment) {
+  PaymentState holdFunds() {
     throw notAllowed("holdFunds");
   }
 
-  void reject(Payment payment, String reason) {
+  PaymentState reject(String reason) {
     throw notAllowed("reject");
   }
 
-  void sendToBiller(Payment payment) {
+  PaymentState sendToBiller() {
     throw notAllowed("sendToBiller");
   }
 
-  void confirm(Payment payment, String billerRef) {
+  PaymentState confirm(String billerRef) {
     throw notAllowed("confirm");
   }
 
-  void refuse(Payment payment, String reason) {
+  PaymentState refuse(String reason) {
     throw notAllowed("refuse");
   }
 
-  void timeout(Payment payment) {
+  PaymentState timeout() {
     throw notAllowed("timeout");
   }
 
-  void refund(Payment payment) {
+  PaymentState refund() {
     throw notAllowed("refund");
   }
 
