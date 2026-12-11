@@ -3,69 +3,48 @@ package com.paylink.paylink.paymentprocessing;
 /** One bill payment and the state it is in. */
 public class Payment {
 
-  private PaymentStatus status = PaymentStatus.INITIATED;
+  private PaymentState state = new InitiatedState();
 
   public PaymentStatus getStatus() {
-    return status;
+    return state.status();
   }
 
   /** Fraud checks passed and the wallet has enough funds. */
   public void holdFunds() {
-    if (status != PaymentStatus.INITIATED) {
-      throw notAllowed("holdFunds");
-    }
-    status = PaymentStatus.FUNDS_HELD;
+    state.holdFunds(this);
   }
 
   /** Fraud check failed or funds are insufficient. */
   public void reject(String reason) {
-    if (status != PaymentStatus.INITIATED) {
-      throw notAllowed("reject");
-    }
-    status = PaymentStatus.REJECTED;
+    state.reject(this, reason);
   }
 
   /** Request sent to the biller. */
   public void sendToBiller() {
-    if (status != PaymentStatus.FUNDS_HELD) {
-      throw notAllowed("sendToBiller");
-    }
-    status = PaymentStatus.SENT_TO_BILLER;
+    state.sendToBiller(this);
   }
 
   /** Biller confirmed the payment. */
   public void confirm(String billerRef) {
-    if (status != PaymentStatus.SENT_TO_BILLER && status != PaymentStatus.UNKNOWN) {
-      throw notAllowed("confirm");
-    }
-    status = PaymentStatus.COMPLETED;
+    state.confirm(this, billerRef);
   }
 
   /** Biller refused, or reconciliation found no payment. */
   public void refuse(String reason) {
-    if (status != PaymentStatus.SENT_TO_BILLER && status != PaymentStatus.UNKNOWN) {
-      throw notAllowed("refuse");
-    }
-    status = PaymentStatus.FAILED;
+    state.refuse(this, reason);
   }
 
   /** No answer from the biller within the timeout. */
   public void timeout() {
-    if (status != PaymentStatus.SENT_TO_BILLER) {
-      throw notAllowed("timeout");
-    }
-    status = PaymentStatus.UNKNOWN;
+    state.timeout(this);
   }
 
   /** Hold released back to the wallet. Only a failed payment can be refunded, never an unknown. */
   public void refund() {
-    if (status != PaymentStatus.FAILED) {
-      throw notAllowed("refund");
-    }
-    status = PaymentStatus.REFUNDED;
+    state.refund(this);
   }
 
-  private IllegalTransitionException notAllowed(String event) {
-    return new IllegalTransitionException(event + " is not allowed when the payment is " + status);
+  void changeState(PaymentState next) {
+    state = next;
   }
 }
