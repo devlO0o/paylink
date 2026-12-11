@@ -8,12 +8,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
-// No Postgres in CI: turn off DataSource/JPA auto-config so the context starts without a DB.
-@SpringBootTest(properties = "spring.autoconfigure.exclude="
-    + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
-    + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration")
+// Real Postgres from Testcontainers (Docker needed locally; GitHub runners have it).
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
 @AutoConfigureMockMvc
 class PaylinkApplicationTests {
 

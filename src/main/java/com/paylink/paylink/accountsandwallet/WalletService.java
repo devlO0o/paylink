@@ -1,0 +1,220 @@
+package com.paylink.paylink.accountsandwallet;
+
+import com.paylink.paylink.notifications.AuditLog;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Public interface of the Accounts and Wallet module (module overview diagram). Each money change
+ * locks the wallet row, updates its stored balance, appends a ledger entry and writes an audit
+ * record, all in one transaction.
+ */
+@Service
+public class WalletService {
+
+  private static final String WALLET = "WALLET";
+
+  private final CustomerRepository customers;
+  private final AgentRepository agents;
+  private final WalletRepository wallets;
+  private final LedgerEntryRepository ledger;
+  private final WalletRestrictionRepository restrictions;
+  private final AuditLog audit;
+
+  WalletService(CustomerRepository customers, AgentRepository agents, WalletRepository wallets,
+      LedgerEntryRepository ledger, WalletRestrictionRepository restrictions, AuditLog audit) {
+    this.customers = customers;
+    this.agents = agents;
+    this.wallets = wallets;
+    this.ledger = ledger;
+    this.restrictions = restrictions;
+    this.audit = audit;
+  }
+
+  /** Creates a BASIC customer and their empty wallet. Day 2 registration calls this after OTP. */
+  @Transactional
+  public Customer createCustomer(String name, String phone) {
+    if (customers.existsByPhone(phone)) {
+      throw new WalletException(ErrorCode.PHONE_ALREADY_REGISTERED, "phone is already registered");
+    }
+    Customer customer = customers.save(new Customer(name, phone));
+    Wallet wallet = wallets.save(new Wallet(WalletType.CUSTOMER, customer.getId()));
+    audit.record(AuditLog.SYSTEM, "CREATE_CUSTOMER", "CUSTOMER", customer.getId().toString(),
+        "wallet " + wallet.getId(), null, "SUCCESS");
+    return customer;
+  }
+
+  /** Creates an agent and their empty wallet. */
+  @Transactional
+  public Agent createAgent(String shopName, String terminalId) {
+    if (agents.existsByTerminalId(terminalId)) {
+      throw new WalletException(ErrorCode.TERMINAL_ALREADY_REGISTERED,
+          "terminal is already registered");
+    }
+    Agent agent = agents.save(new Agent(shopName, terminalId));
+    Wallet wallet = wallets.save(new Wallet(WalletType.AGENT, agent.getId()));
+    audit.record(AuditLog.SYSTEM, "CREATE_AGENT", "AGENT", agent.getId().toString(),
+        "wallet " + wallet.getId(), null, "SUCCESS");
+    return agent;
+  }
+
+  /** Customer data, including the verification level the fraud chain needs. */
+  @Transactional(readOnly = true)
+  public Customer getCustomer(UUID customerId) {
+    return customers.findById(customerId).orElseThrow(
+        () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
+  }
+
+  /** Current wallet state (stored balances). */
+  @Transactional(readOnly = true)
+  public Wallet getWallet(UUID walletId) {
+    return wallets.findById(walletId).orElseThrow(this::walletNotFound);
+  }
+
+  /** Adds money to a customer wallet right away (instant top-up for now). */
+  @Transactional
+  public void topUp(UUID walletId, BigDecimal amount, TopUpSource source) {
+    requireValidAmount(amount);
+    Wallet wallet = lock(walletId);
+    if (wallet.getWalletType() != WalletType.CUSTOMER) {
+      throw new WalletException(ErrorCode.TOP_UP_NOT_ALLOWED, "only customer wallets take top-ups");
+    }
+    wallet.addAvailable(amount);
+    post(wallet, EntryType.TOP_UP, amount, null, source.name(), "TOP_UP");
+  }
+
+  /**
+   * Moves the full bill plus fee from available to held (AC-17-B). The wallet row stays locked
+   * until the transaction ends, so two payments at once cannot both take the same money (HC-04).
+   *
+   * @throws WalletException WALLET_RESTRICTED, DUPLICATE_HOLD or INSUFFICIENT_FUNDS
+   */
+  @Transactional
+  public void hold(UUID walletId, BigDecimal amount, UUID paymentId) {
+    requireValidAmount(amount);
+    Wallet wallet = lock(walletId);
+    if (restrictions.isRestricted(walletId, Instant.now())) {
+      throw new WalletException(ErrorCode.WALLET_RESTRICTED, "wallet is restricted");
+    }
+    if (!ledger.findByPaymentId(paymentId).isEmpty()) {
+      throw new WalletException(ErrorCode.DUPLICATE_HOLD, "payment already has a hold");
+    }
+    if (wallet.getAvailableBalance().compareTo(amount) < 0) {
+      throw new WalletException(ErrorCode.INSUFFICIENT_FUNDS, "insufficient funds");
+    }
+    wallet.moveAvailableToHeld(amount);
+    post(wallet, EntryType.HOLD, amount, paymentId, "hold", "HOLD");
+  }
+
+  /** Turns the hold into the final charge. A repeated call does nothing. */
+  @Transactional
+  public void captureHold(UUID paymentId) {
+    closeHold(paymentId, EntryType.CAPTURE);
+  }
+
+  /** Gives the held money back (the Failed to Refunded step). A repeated call does nothing. */
+  @Transactional
+  public void releaseHold(UUID paymentId) {
+    closeHold(paymentId, EntryType.RELEASE);
+  }
+
+  /**
+   * Adds money to an agent or system wallet. The ledger type follows the wallet: SYSTEM gets
+   * FEE_INCOME, AGENT gets COMMISSION; customer wallets are refused (use {@link #topUp}).
+   */
+  @Transactional
+  public void credit(UUID walletId, BigDecimal amount, String reason) {
+    requireValidAmount(amount);
+    Wallet wallet = lock(walletId);
+    EntryType type = switch (wallet.getWalletType()) {
+      case SYSTEM -> EntryType.FEE_INCOME;
+      case AGENT -> EntryType.COMMISSION;
+      case CUSTOMER -> throw new WalletException(ErrorCode.CREDIT_NOT_ALLOWED,
+          "customer wallets are credited by top-up or hold release");
+    };
+    wallet.addAvailable(amount);
+    post(wallet, type, amount, null, reason, "CREDIT");
+  }
+
+  /** Freezes or blocks a wallet until {@code endsAt}, or until lifted when it is null. */
+  @Transactional
+  public WalletRestriction restrict(UUID walletId, RestrictionReason reason, String note,
+      Instant endsAt) {
+    getWallet(walletId);
+    WalletRestriction restriction = restrictions.save(
+        new WalletRestriction(walletId, reason, note, endsAt, AuditLog.SYSTEM));
+    audit.record(AuditLog.SYSTEM, "RESTRICT_WALLET", WALLET, walletId.toString(),
+        reason + (note == null ? "" : ": " + note), null, "SUCCESS");
+    return restriction;
+  }
+
+  /** Lifts a restriction early. */
+  @Transactional
+  public void liftRestriction(UUID restrictionId) {
+    WalletRestriction restriction = restrictions.findById(restrictionId).orElseThrow(
+        () -> new WalletException(ErrorCode.RESTRICTION_NOT_FOUND, "restriction not found"));
+    restriction.lift();
+    audit.record(AuditLog.SYSTEM, "LIFT_RESTRICTION", WALLET,
+        restriction.getWalletId().toString(), restriction.getReason().name(), null, "SUCCESS");
+  }
+
+  /** True while the wallet has an active restriction. */
+  @Transactional(readOnly = true)
+  public boolean isRestricted(UUID walletId) {
+    return restrictions.isRestricted(walletId, Instant.now());
+  }
+
+  private void closeHold(UUID paymentId, EntryType closing) {
+    List<LedgerEntry> entries = ledger.findByPaymentId(paymentId);
+    LedgerEntry hold = entries.stream().filter(e -> e.getType() == EntryType.HOLD).findFirst()
+        .orElseThrow(() -> new WalletException(ErrorCode.HOLD_NOT_FOUND, "no hold for payment"));
+    Wallet wallet = lock(hold.getWalletId());
+    // read again after the lock: a parallel call may have closed the hold meanwhile
+    Optional<EntryType> closedBy = ledger.findByPaymentId(paymentId).stream()
+        .map(LedgerEntry::getType)
+        .filter(t -> t == EntryType.CAPTURE || t == EntryType.RELEASE)
+        .findFirst();
+    if (closedBy.isPresent()) {
+      if (closedBy.get() == closing) {
+        return;
+      }
+      throw closedBy.get() == EntryType.CAPTURE
+          ? new WalletException(ErrorCode.HOLD_ALREADY_CAPTURED, "hold was already captured")
+          : new WalletException(ErrorCode.HOLD_ALREADY_RELEASED, "hold was already released");
+    }
+    if (closing == EntryType.CAPTURE) {
+      wallet.removeHeld(hold.getAmount());
+    } else {
+      wallet.moveHeldToAvailable(hold.getAmount());
+    }
+    post(wallet, closing, hold.getAmount(), paymentId, closing.name().toLowerCase(),
+        closing.name());
+  }
+
+  private void post(Wallet wallet, EntryType type, BigDecimal amount, UUID paymentId,
+      String reason, String action) {
+    ledger.save(new LedgerEntry(wallet.getId(), type, amount, paymentId, reason));
+    audit.record(AuditLog.SYSTEM, action, WALLET, wallet.getId().toString(),
+        paymentId == null ? reason : "payment " + paymentId, amount, "SUCCESS");
+  }
+
+  private Wallet lock(UUID walletId) {
+    return wallets.lockById(walletId).orElseThrow(this::walletNotFound);
+  }
+
+  private WalletException walletNotFound() {
+    return new WalletException(ErrorCode.WALLET_NOT_FOUND, "wallet not found");
+  }
+
+  private static void requireValidAmount(BigDecimal amount) {
+    if (amount == null || amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) {
+      throw new WalletException(ErrorCode.INVALID_AMOUNT,
+          "amount must be positive with at most 2 decimals");
+    }
+  }
+}
