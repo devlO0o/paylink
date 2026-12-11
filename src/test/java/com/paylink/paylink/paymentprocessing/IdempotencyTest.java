@@ -63,11 +63,12 @@ class IdempotencyTest {
 
   @Test
   void sameKeyWithSameDataReturnsTheOldPayment() {
-    Payment first = store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
-    Payment second = store.saveOnce(payment(ELECTRICITY, "123", "350"), KEY);
+    SavedPayment first = store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
+    SavedPayment second = store.saveOnce(payment(ELECTRICITY, "123", "350"), KEY);
 
-    assertThat(second.getId()).isEqualTo(first.getId());
-    assertThat(second.getStatus()).isEqualTo(PaymentStatus.INITIATED);
+    assertThat(first.isNew()).isTrue();
+    assertThat(second.isNew()).isFalse();
+    assertThat(second.payment().getId()).isEqualTo(first.payment().getId());
     assertThat(paymentsInWallet()).isEqualTo(1);
   }
 
@@ -91,31 +92,33 @@ class IdempotencyTest {
   void requestsAtTheSameMomentMakeOnePayment() throws Exception {
     CountDownLatch start = new CountDownLatch(1);
     ExecutorService pool = Executors.newFixedThreadPool(10);
-    Callable<UUID> request = () -> {
+    Callable<SavedPayment> request = () -> {
       start.await();
-      return store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY).getId();
+      return store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
     };
-    List<Future<UUID>> results = new ArrayList<>();
+    List<Future<SavedPayment>> results = new ArrayList<>();
     for (int i = 0; i < 10; i++) {
       results.add(pool.submit(request));
     }
     start.countDown();
-    List<UUID> paymentIds = new ArrayList<>();
-    for (Future<UUID> result : results) {
-      paymentIds.add(result.get());
+    List<SavedPayment> saved = new ArrayList<>();
+    for (Future<SavedPayment> result : results) {
+      saved.add(result.get());
     }
     pool.shutdown();
 
-    assertThat(paymentIds).hasSize(10).containsOnly(paymentIds.getFirst());
+    assertThat(saved).hasSize(10).filteredOn(SavedPayment::isNew).hasSize(1);
+    assertThat(saved).extracting(s -> s.payment().getId()).containsOnly(
+        saved.getFirst().payment().getId());
     assertThat(paymentsInWallet()).isEqualTo(1);
   }
 
   @Test
   void sameKeyInAnotherWalletIsAnotherPayment() {
-    Payment first = store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
+    SavedPayment first = store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
     newCustomer();
-    Payment second = store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
+    SavedPayment second = store.saveOnce(payment(ELECTRICITY, "123", "350.00"), KEY);
 
-    assertThat(second.getId()).isNotEqualTo(first.getId());
+    assertThat(second.payment().getId()).isNotEqualTo(first.payment().getId());
   }
 }
