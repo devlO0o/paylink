@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
 /** One bill payment and the state it is in. */
@@ -52,11 +53,18 @@ public class Payment {
   private BigDecimal feeAmount;
 
   @Column(nullable = false, precision = 19, scale = 2)
+  private BigDecimal commissionAmount;
+
+  @Column(nullable = false, precision = 19, scale = 2)
   private BigDecimal totalAmount;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private PaymentStatus status = PaymentStatus.INITIATED;
+
+  private String failureReason;
+
+  private String billerReference;
 
   @Version
   private long version;
@@ -64,8 +72,11 @@ public class Payment {
   @Column(nullable = false, updatable = false)
   private Instant createdAt;
 
+  @UpdateTimestamp
   @Column(nullable = false)
   private Instant updatedAt;
+
+  private Instant completedAt;
 
   /** For JPA only. */
   protected Payment() {
@@ -84,17 +95,57 @@ public class Payment {
     this.inputValues = inputValues;
     this.billAmount = billAmount;
     this.feeAmount = BigDecimal.ZERO;
+    this.commissionAmount = BigDecimal.ZERO;
     this.totalAmount = billAmount;
     this.createdAt = Instant.now();
-    this.updatedAt = createdAt;
   }
 
   public UUID getId() {
     return id;
   }
 
+  public String getReference() {
+    return reference;
+  }
+
+  public UUID getCustomerId() {
+    return customerId;
+  }
+
   public UUID getWalletId() {
     return walletId;
+  }
+
+  public UUID getAgentId() {
+    return agentId;
+  }
+
+  public UUID getServiceId() {
+    return serviceId;
+  }
+
+  public Map<String, String> getInputValues() {
+    return inputValues;
+  }
+
+  public BigDecimal getBillAmount() {
+    return billAmount;
+  }
+
+  public BigDecimal getFeeAmount() {
+    return feeAmount;
+  }
+
+  public BigDecimal getCommissionAmount() {
+    return commissionAmount;
+  }
+
+  public BigDecimal getTotalAmount() {
+    return totalAmount;
+  }
+
+  public String getFailureReason() {
+    return failureReason;
   }
 
   public PaymentStatus getStatus() {
@@ -108,6 +159,13 @@ public class Payment {
         && billAmount.compareTo(other.billAmount) == 0;
   }
 
+  /** Sets the fee and the agent's commission, before the payment is saved. */
+  void addFee(BigDecimal fee, BigDecimal commission) {
+    feeAmount = fee;
+    commissionAmount = commission;
+    totalAmount = billAmount.add(fee);
+  }
+
   /** Fraud checks passed and the wallet has enough funds. */
   public void holdFunds() {
     status = state().holdFunds().status();
@@ -116,6 +174,7 @@ public class Payment {
   /** Fraud check failed or funds are insufficient. */
   public void reject(String reason) {
     status = state().reject(reason).status();
+    failureReason = reason;
   }
 
   /** Request sent to the biller. */
@@ -126,11 +185,14 @@ public class Payment {
   /** Biller confirmed the payment. */
   public void confirm(String billerRef) {
     status = state().confirm(billerRef).status();
+    billerReference = billerRef;
+    completedAt = Instant.now();
   }
 
   /** Biller refused, or reconciliation found no payment. */
   public void refuse(String reason) {
     status = state().refuse(reason).status();
+    failureReason = reason;
   }
 
   /** No answer from the biller within the timeout. */
