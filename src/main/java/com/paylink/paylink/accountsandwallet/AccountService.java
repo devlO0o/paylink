@@ -75,7 +75,8 @@ class AccountService {
     if (user == null || password == null || !encoder.matches(password, user.getPasswordHash())) {
       throw new WalletException(ErrorCode.BAD_CREDENTIALS, "wrong login or password");
     }
-    return new UserPrincipal(user.getId(), user.getLogin(), user.getRole(), user.getCustomerId());
+    return new UserPrincipal(user.getId(), user.getLogin(), user.getRole(), user.getCustomerId(),
+        user.getAgentId());
   }
 
   // ---------------------------------------------------------------- PIN (FR-02)

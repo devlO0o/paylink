@@ -8,9 +8,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.DynamicUpdate;
 
 /** A PayLink customer. Every customer owns exactly one CUSTOMER wallet. */
 @Entity
+@DynamicUpdate // an upgrade saved at the same moment must not undo a counted wrong PIN
 @Table(name = "customer")
 public class Customer {
 
@@ -31,6 +33,8 @@ public class Customer {
   private Instant createdAt;
 
   private String pinHash;
+
+  private int pinFailures;
 
   /** For JPA only. */
   protected Customer() {
@@ -70,8 +74,22 @@ public class Customer {
     return pinHash != null;
   }
 
+  String getPinHash() {
+    return pinHash;
+  }
+
+  /** Sets a new PIN, which also unlocks it. */
   void setPinHash(String pinHash) {
     this.pinHash = pinHash;
+    this.pinFailures = 0;
+  }
+
+  int getPinFailures() {
+    return pinFailures;
+  }
+
+  void setPinFailures(int pinFailures) {
+    this.pinFailures = pinFailures;
   }
 
   /** Raises the customer to VERIFIED (after an admin approves, AC-02-C). */

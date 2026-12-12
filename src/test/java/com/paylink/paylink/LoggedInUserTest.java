@@ -25,7 +25,7 @@ class LoggedInUserTest {
     assertThat(Actors.current()).isEqualTo("SYSTEM");
 
     UserPrincipal user = new UserPrincipal(UUID.randomUUID(), "01000000000", Role.CUSTOMER,
-        UUID.randomUUID());
+        UUID.randomUUID(), null);
     SecurityContextHolder.getContext().setAuthentication(
         UsernamePasswordAuthenticationToken.authenticated(user, null, List.of()));
 
