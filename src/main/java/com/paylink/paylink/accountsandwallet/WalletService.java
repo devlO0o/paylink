@@ -6,6 +6,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +47,7 @@ public class WalletService {
     }
     Customer customer = customers.save(new Customer(name, phone));
     Wallet wallet = wallets.save(new Wallet(WalletType.CUSTOMER, customer.getId()));
-    audit.record(AuditLog.SYSTEM, "CREATE_CUSTOMER", "CUSTOMER", customer.getId().toString(),
+    audit.record(Actors.current(), "CREATE_CUSTOMER", "CUSTOMER", customer.getId().toString(),
         "wallet " + wallet.getId(), null, "SUCCESS");
     return customer;
   }
@@ -58,7 +61,7 @@ public class WalletService {
     }
     Agent agent = agents.save(new Agent(shopName, terminalId));
     Wallet wallet = wallets.save(new Wallet(WalletType.AGENT, agent.getId()));
-    audit.record(AuditLog.SYSTEM, "CREATE_AGENT", "AGENT", agent.getId().toString(),
+    audit.record(Actors.current(), "CREATE_AGENT", "AGENT", agent.getId().toString(),
         "wallet " + wallet.getId(), null, "SUCCESS");
     return agent;
   }
@@ -68,6 +71,26 @@ public class WalletService {
   public Customer getCustomer(UUID customerId) {
     return customers.findById(customerId).orElseThrow(
         () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
+  }
+
+  /** The customer's own wallet id. */
+  @Transactional(readOnly = true)
+  UUID walletOf(UUID customerId) {
+    return wallets.findByWalletTypeAndOwnerId(WalletType.CUSTOMER, customerId)
+        .orElseThrow(this::walletNotFound).getId();
+  }
+
+  /** One page of a wallet's ledger, newest first (FR-08). */
+  @Transactional(readOnly = true)
+  Page<LedgerEntry> history(UUID walletId, int page, int size) {
+    return ledger.findByWalletId(walletId,
+        PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")));
+  }
+
+  /** Active restrictions on a wallet. */
+  @Transactional(readOnly = true)
+  List<WalletRestriction> activeRestrictions(UUID walletId) {
+    return restrictions.findActive(walletId, Instant.now());
   }
 
   /** Current wallet state (stored balances). */
@@ -144,12 +167,13 @@ public class WalletService {
   /** Freezes or blocks a wallet until {@code endsAt}, or until lifted when it is null. */
   @Transactional
   public WalletRestriction restrict(UUID walletId, RestrictionReason reason, String note,
-      Instant endsAt) {
+      String caseReference, Instant endsAt) {
     getWallet(walletId);
     WalletRestriction restriction = restrictions.save(
-        new WalletRestriction(walletId, reason, note, endsAt, AuditLog.SYSTEM));
-    audit.record(AuditLog.SYSTEM, "RESTRICT_WALLET", WALLET, walletId.toString(),
-        reason + (note == null ? "" : ": " + note), null, "SUCCESS");
+        new WalletRestriction(walletId, reason, note, caseReference, endsAt, Actors.current()));
+    audit.record(Actors.current(), "RESTRICT_WALLET", WALLET, walletId.toString(),
+        reason + (note == null ? "" : ": " + note)
+            + (caseReference == null ? "" : " (case " + caseReference + ")"), null, "SUCCESS");
     return restriction;
   }
 
@@ -158,8 +182,11 @@ public class WalletService {
   public void liftRestriction(UUID restrictionId) {
     WalletRestriction restriction = restrictions.findById(restrictionId).orElseThrow(
         () -> new WalletException(ErrorCode.RESTRICTION_NOT_FOUND, "restriction not found"));
+    if (restriction.getLiftedAt() != null) {
+      return; // already lifted: a repeat changes nothing
+    }
     restriction.lift();
-    audit.record(AuditLog.SYSTEM, "LIFT_RESTRICTION", WALLET,
+    audit.record(Actors.current(), "LIFT_RESTRICTION", WALLET,
         restriction.getWalletId().toString(), restriction.getReason().name(), null, "SUCCESS");
   }
 
@@ -199,7 +226,7 @@ public class WalletService {
   private void post(Wallet wallet, EntryType type, BigDecimal amount, UUID paymentId,
       String reason, String action) {
     ledger.save(new LedgerEntry(wallet.getId(), type, amount, paymentId, reason));
-    audit.record(AuditLog.SYSTEM, action, WALLET, wallet.getId().toString(),
+    audit.record(Actors.current(), action, WALLET, wallet.getId().toString(),
         paymentId == null ? reason : "payment " + paymentId, amount, "SUCCESS");
   }
 

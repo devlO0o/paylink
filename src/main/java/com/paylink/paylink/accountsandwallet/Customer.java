@@ -30,6 +30,8 @@ public class Customer {
   @Column(nullable = false, updatable = false)
   private Instant createdAt;
 
+  private String pinHash;
+
   /** For JPA only. */
   protected Customer() {
   }
@@ -61,6 +63,15 @@ public class Customer {
 
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  /** True once the customer has set a payment PIN (FR-02). */
+  public boolean hasPin() {
+    return pinHash != null;
+  }
+
+  void setPinHash(String pinHash) {
+    this.pinHash = pinHash;
   }
 
   /** Raises the customer to VERIFIED (after an admin approves, AC-02-C). */
