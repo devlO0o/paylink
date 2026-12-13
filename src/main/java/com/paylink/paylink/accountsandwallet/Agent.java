@@ -4,9 +4,13 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.util.UUID;
 
-/** A cash agent's shop. Every agent owns exactly one AGENT wallet (for commission). */
+/**
+ * A cash agent's shop. Every agent owns exactly one AGENT wallet (for commission). The allowance is
+ * separate: the settled cash the agent may still turn into customers' wallet money.
+ */
 @Entity
 @Table(name = "agent")
 public class Agent {
@@ -19,6 +23,11 @@ public class Agent {
 
   @Column(nullable = false, unique = true)
   private String terminalId;
+
+  private boolean active = true;
+
+  @Column(nullable = false, precision = 19, scale = 2)
+  private BigDecimal allowance = BigDecimal.ZERO;
 
   /** For JPA only. */
   protected Agent() {
@@ -41,5 +50,21 @@ public class Agent {
 
   public String getTerminalId() {
     return terminalId;
+  }
+
+  public boolean isActive() {
+    return active;
+  }
+
+  void setActive(boolean active) {
+    this.active = active;
+  }
+
+  public BigDecimal getAllowance() {
+    return allowance;
+  }
+
+  void setAllowance(BigDecimal allowance) {
+    this.allowance = allowance;
   }
 }

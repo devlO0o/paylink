@@ -164,13 +164,19 @@ public class WalletService implements WalletLookup {
   /** Adds money to a customer wallet right away (instant top-up for now). */
   @Transactional
   public void topUp(UUID walletId, BigDecimal amount, TopUpSource source) {
+    topUp(walletId, amount, source.name());
+  }
+
+  /** The same with a longer reason in the ledger, for example which agent took the cash. */
+  @Transactional
+  void topUp(UUID walletId, BigDecimal amount, String reason) {
     requireValidAmount(amount);
     Wallet wallet = lock(walletId);
     if (wallet.getWalletType() != WalletType.CUSTOMER) {
       throw new WalletException(ErrorCode.TOP_UP_NOT_ALLOWED, "only customer wallets take top-ups");
     }
     wallet.addAvailable(amount);
-    post(wallet, EntryType.TOP_UP, amount, null, source.name(), "TOP_UP");
+    post(wallet, EntryType.TOP_UP, amount, null, reason, "TOP_UP");
   }
 
   /**
