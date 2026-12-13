@@ -16,10 +16,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Simple fakes for the parts our teammates did not finish yet. Each test sets the answers. */
+@Primary // wins over the real classes once they are in main
 class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGateway {
 
   private final JdbcTemplate jdbc;
