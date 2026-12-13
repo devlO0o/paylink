@@ -1,5 +1,6 @@
 package com.paylink.paylink.accountsandwallet;
 
+import com.paylink.paylink.contract.CustomerContacts;
 import com.paylink.paylink.contract.WalletLookup;
 import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
@@ -21,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
  * record, all in one transaction.
  */
 @Service
-public class WalletService implements WalletLookup {
+public class WalletService implements WalletLookup, CustomerContacts {
 
   private static final String WALLET = "WALLET";
   private static final int MAX_WRONG_PINS = 3;
@@ -78,6 +79,12 @@ public class WalletService implements WalletLookup {
   public Customer getCustomer(UUID customerId) {
     return customers.findById(customerId).orElseThrow(
         () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public String phoneOf(UUID customerId) {
+    return getCustomer(customerId).getPhone();
   }
 
   /**
