@@ -1,5 +1,6 @@
 package com.paylink.paylink.notifications;
 
+import com.paylink.paylink.contract.PaymentEventType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

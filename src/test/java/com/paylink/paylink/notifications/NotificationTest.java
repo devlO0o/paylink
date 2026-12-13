@@ -1,6 +1,7 @@
 package com.paylink.paylink.notifications;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.paylink.paylink.RabbitTestConfiguration;
 import com.paylink.paylink.TestcontainersConfiguration;
 import com.paylink.paylink.accountsandwallet.TopUpSource;
 import com.paylink.paylink.accountsandwallet.WalletService;
@@ -27,6 +29,7 @@ import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentUnknown;
 import com.paylink.paylink.contract.ServiceCatalog;
 import com.paylink.paylink.contract.ServiceInfo;
+import com.paylink.paylink.messaging.OutboxRelay;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -50,9 +53,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** Customers get an SMS and a push about a payment, with retries (FR-27, HC-05). */
-@SpringBootTest
+@SpringBootTest(properties = "spring.rabbitmq.listener.simple.auto-startup=true")
 @AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, RabbitTestConfiguration.class})
 class NotificationTest {
 
   @Autowired
@@ -63,6 +66,9 @@ class NotificationTest {
 
   @Autowired
   private ApplicationEventPublisher events;
+
+  @Autowired
+  private OutboxRelay relay;
 
   @Autowired
   private NotificationDispatcher dispatcher;
@@ -116,7 +122,11 @@ class NotificationTest {
         customerId);
   }
 
+  /** Events go through RabbitMQ, so wait until the messages of this customer are there. */
   private void sendDueAfter(Duration time) {
+    relay.publishWaiting();
+    await().until(() -> jdbc.queryForObject(
+        "select count(*) from notification where customer_id = ?", Integer.class, customerId) == 2);
     when(clock.instant()).thenReturn(start.plus(time));
     dispatcher.sendDue();
   }

@@ -1,7 +1,7 @@
 package com.paylink.paylink.notifications;
 
 import com.paylink.paylink.contract.CustomerContacts;
-import java.math.BigDecimal;
+import com.paylink.paylink.contract.PaymentEvent;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
@@ -27,15 +27,16 @@ class NotificationService {
 
   /** One message per channel that has a text for this event. An event that repeats is ignored. */
   @Transactional
-  void create(PaymentEventType type, UUID paymentId, UUID customerId, String reference,
-      BigDecimal total, String reason) {
-    if (notifications.existsByPaymentIdAndEventType(paymentId, type)) {
+  void create(PaymentEvent event) {
+    if (notifications.existsByPaymentIdAndEventType(event.paymentId(), event.type())) {
       return;
     }
-    String phone = contacts.phoneOf(customerId);
-    for (NotificationTemplate template : templates.findByEventType(type)) {
-      notifications.save(new Notification(paymentId, customerId, type, template.getChannel(),
-          phone, template.fill(reference, total.toPlainString(), reason), clock.instant()));
+    String phone = contacts.phoneOf(event.customerId());
+    for (NotificationTemplate template : templates.findByEventType(event.type())) {
+      String body = template.fill(event.reference(), event.totalAmount().toPlainString(),
+          event.reason());
+      notifications.save(new Notification(event.paymentId(), event.customerId(), event.type(),
+          template.getChannel(), phone, body, clock.instant()));
     }
   }
 
