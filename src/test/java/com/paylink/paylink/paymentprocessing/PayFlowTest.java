@@ -16,6 +16,7 @@ import com.paylink.paylink.contract.BillerResult;
 import com.paylink.paylink.contract.FraudResult;
 import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentFailed;
+import com.paylink.paylink.contract.PaymentUnknown;
 import com.zaxxer.hikari.HikariDataSource;
 import java.math.BigDecimal;
 import java.util.List;
@@ -138,7 +139,7 @@ class PayFlowTest {
     assertWallet("647.50", "352.50");
     assertThat(history())
         .containsExactly("INITIATED", "FUNDS_HELD", "SENT_TO_BILLER", "UNKNOWN");
-    assertNoEvents();
+    assertOnlyUnknownPublished();
   }
 
   @Test
@@ -166,6 +167,7 @@ class PayFlowTest {
         .andExpect(jsonPath("$.status").value("UNKNOWN"));
 
     assertWallet("647.50", "352.50");
+    assertOnlyUnknownPublished();
   }
 
   // ---------- rejected before the biller ----------
@@ -359,9 +361,20 @@ class PayFlowTest {
     assertThat(wallet.getHeldBalance()).isEqualByComparingTo(held);
   }
 
+  private void assertOnlyUnknownPublished() {
+    UUID paymentId = jdbc.queryForObject("select id from payment where wallet_id = ?",
+        UUID.class, walletId);
+    assertThat(events.stream(PaymentUnknown.class)).containsExactly(
+        new PaymentUnknown(paymentId, customerId, SERVICE, "P-" + paymentId,
+            new BigDecimal("350.00"), new BigDecimal("352.50")));
+    assertThat(events.stream(PaymentCompleted.class)).isEmpty();
+    assertThat(events.stream(PaymentFailed.class)).isEmpty();
+  }
+
   private void assertNoEvents() {
     assertThat(events.stream(PaymentCompleted.class)).isEmpty();
     assertThat(events.stream(PaymentFailed.class)).isEmpty();
+    assertThat(events.stream(PaymentUnknown.class)).isEmpty();
   }
 
   private BigDecimal feeIncome() {
