@@ -57,7 +57,7 @@ class CustomerController {
   @ResponseStatus(HttpStatus.CREATED)
   Registered register(@RequestBody RegisterRequest body) {
     Customer customer = accounts.register(body.phone(), body.otp(), body.name(), body.password());
-    return new Registered(customer.getId(), wallets.walletOf(customer.getId()),
+    return new Registered(customer.getId(), wallets.customerWallet(customer.getId()),
         customer.getLevel());
   }
 
@@ -65,7 +65,7 @@ class CustomerController {
   Profile me(@AuthenticationPrincipal UserPrincipal user) {
     Customer customer = wallets.getCustomer(user.customerId());
     return new Profile(customer.getId(), customer.getName(), customer.getPhone(),
-        customer.getLevel(), wallets.walletOf(customer.getId()), customer.hasPin());
+        customer.getLevel(), wallets.customerWallet(customer.getId()), customer.hasPin());
   }
 
   @PostMapping("/me/pin/otp")

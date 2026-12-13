@@ -229,7 +229,7 @@ class AccountService {
     if (customer == null) {
       throw new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "no customer with that phone");
     }
-    return wallets.walletOf(customer.getId());
+    return wallets.customerWallet(customer.getId());
   }
 
   private static void requirePhone(String phone) {

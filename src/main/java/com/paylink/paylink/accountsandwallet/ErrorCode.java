@@ -1,6 +1,6 @@
 package com.paylink.paylink.accountsandwallet;
 
-/** Why a wallet or account operation was refused, with the HTTP status the API returns. */
+/** Why an operation was refused, with the HTTP status the API returns. */
 public enum ErrorCode {
   INVALID_AMOUNT(400),
   INVALID_PHONE(400),
@@ -14,6 +14,9 @@ public enum ErrorCode {
   INVALID_PAGE(400),
   INVALID_END_TIME(400),
   INVALID_AGENT(400),
+  INVALID_FEE_RULE(400),
+  INVALID_PROMOTION(400),
+  INVALID_LIMITS(400),
   REASON_REQUIRED(400),
   CASE_REFERENCE_REQUIRED(400),
   OTP_INVALID(400),
@@ -30,6 +33,8 @@ public enum ErrorCode {
   HOLD_NOT_FOUND(404),
   RESTRICTION_NOT_FOUND(404),
   UPGRADE_REQUEST_NOT_FOUND(404),
+  SERVICE_NOT_FOUND(404),
+  PROMOTION_NOT_FOUND(404),
   PHONE_ALREADY_REGISTERED(409),
   TERMINAL_ALREADY_REGISTERED(409),
   LOGIN_ALREADY_EXISTS(409),
@@ -40,6 +45,7 @@ public enum ErrorCode {
   ALREADY_VERIFIED(409),
   UPGRADE_ALREADY_PENDING(409),
   UPGRADE_ALREADY_DECIDED(409),
+  PROMOTION_OVERLAP(409),
   INSUFFICIENT_FUNDS(422);
 
   private final int status;
