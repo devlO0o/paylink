@@ -1,5 +1,6 @@
 package com.paylink.paylink.notifications;
 
+import com.paylink.paylink.contract.PaymentEventType;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
