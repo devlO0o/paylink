@@ -1,5 +1,6 @@
 package com.paylink.paylink.accountsandwallet;
 
+import com.paylink.paylink.contract.WalletLookup;
 import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * record, all in one transaction.
  */
 @Service
-public class WalletService {
+public class WalletService implements WalletLookup {
 
   private static final String WALLET = "WALLET";
   private static final int MAX_WRONG_PINS = 3;
@@ -118,10 +119,26 @@ public class WalletService {
     return new WalletException(ErrorCode.PIN_LOCKED, "PIN is locked; set a new one to unlock it");
   }
 
-  /** The customer's own wallet id. */
+  @Override
   @Transactional(readOnly = true)
-  UUID walletOf(UUID customerId) {
-    return wallets.findByWalletTypeAndOwnerId(WalletType.CUSTOMER, customerId)
+  public UUID customerWallet(UUID customerId) {
+    return walletOf(WalletType.CUSTOMER, customerId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public UUID agentWallet(UUID agentId) {
+    return walletOf(WalletType.AGENT, agentId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public UUID feeIncomeWallet() {
+    return wallets.findBySystemCode("FEE_INCOME").orElseThrow(this::walletNotFound).getId();
+  }
+
+  private UUID walletOf(WalletType type, UUID ownerId) {
+    return wallets.findByWalletTypeAndOwnerId(type, ownerId)
         .orElseThrow(this::walletNotFound).getId();
   }
 

@@ -34,6 +34,7 @@ class SecurityConfig {
             .requestMatchers("/api/admin/**").hasRole("ADMIN")
             .requestMatchers("/api/restrictions/**").hasAnyRole("ADMIN", "SUPPORT")
             .requestMatchers("/api/customers/me/**", "/api/wallets/**").hasRole("CUSTOMER")
+            .requestMatchers("/api/fees/**").hasAnyRole("CUSTOMER", "AGENT")
             .anyRequest().authenticated())
         .exceptionHandling(errors -> errors
             .authenticationEntryPoint((request, response, e) ->
