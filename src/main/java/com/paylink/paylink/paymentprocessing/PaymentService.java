@@ -10,6 +10,7 @@ import com.paylink.paylink.contract.FraudChain;
 import com.paylink.paylink.contract.FraudResult;
 import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentFailed;
+import com.paylink.paylink.contract.PaymentUnknown;
 import com.paylink.paylink.contract.WalletLookup;
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -114,7 +115,7 @@ class PaymentService {
     return switch (answer.result()) {
       case CONFIRMED -> complete(sent, answer.billerReference());
       case REFUSED -> refund(sent, answer.reason());
-      case TIMEOUT -> changeStatus(sent, "timeout", null, Payment::timeout);
+      case TIMEOUT -> timeout(sent);
       case ACCEPTED_PENDING -> sent;
     };
   }
@@ -164,6 +165,14 @@ class PaymentService {
         refunded.getServiceId(), refunded.getReference(), refunded.getBillAmount(),
         refunded.getTotalAmount(), reason));
     return refunded;
+  }
+
+  private Payment timeout(Payment payment) {
+    Payment unknown = changeStatus(payment, "timeout", null, Payment::timeout);
+    publish(new PaymentUnknown(unknown.getId(), unknown.getCustomerId(),
+        unknown.getServiceId(), unknown.getReference(), unknown.getBillAmount(),
+        unknown.getTotalAmount()));
+    return unknown;
   }
 
   /** The payment is already saved, so a listener that fails must not break it. */
