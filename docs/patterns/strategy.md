@@ -57,10 +57,11 @@ record PromotionFeeStrategy(FeeStrategy regular, Instant startsAt, Instant endsA
 }
 ```
 
-## Critique (draft, to be edited by Thomas William)
+## Critique
+
+**My main point:** the biggest problem was the 40% agent commission. The AI wrote it as a fixed number in the code, but the brief wants business numbers in configuration. We fixed it later the same day, in `ba3f562`.
 
 **Wrong**
-- The 40% commission was a constant in the code, but the brief wants business numbers in configuration. It was found one day later and fixed in `ba3f562`.
 - A promotion that was ended early still counted as running. Java keeps nanoseconds and Postgres microseconds, so the saved end was not equal to the time in memory. A test found it.
 
 **Unnecessary**

@@ -55,15 +55,17 @@ first.setNext(new AmountLimitCheck(limits))
     .setNext(new VelocityCheck(wallets, history, velocity, clock));
 ```
 
-## Critique (draft, to be edited by Thomas William)
+## Critique
+
+**My main point:** the biggest problem was that fraud rules could be skipped. In the first version every check had to call `passOn` itself. A check that forgot it would have skipped every rule after it, without any error. The refactoring made this impossible with the `final` method.
+
+**Was the pattern worth it?** A plain list with a loop would do the same with less code. I still think the chain was worth it: the order is clear in one place, each rule is separate, and it is easy to add one.
 
 **Wrong**
-- In the first version a check that forgot `passOn` would have skipped every rule after it, without any error. For fraud rules that is the worst kind of mistake. The `final` method makes it impossible.
 - The velocity numbers (5 payments, 60 seconds, 10 minutes) were constants in the code. The brief wants them in configuration. Fixed in `ba3f562`.
 
 **Unnecessary**
 - Each check wrote its own name as text. Now the class name is used.
-- A plain list with a loop would do the same with less code. We kept the chain because the brief suggests it and our class diagram shows it.
 
 **Risky**
 - The audit log stores the class name of the rule. Renaming a class changes what the audit log says from then on.
