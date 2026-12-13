@@ -13,10 +13,10 @@ class BlockedAccountCheck extends FraudCheckHandler {
   }
 
   @Override
-  Optional<Refusal> check(PaymentToCheck payment) {
+  Optional<String> refuse(PaymentToCheck payment) {
     if (wallets.isRestricted(payment.walletId())) {
-      return Optional.of(new Refusal("BlockedAccountCheck", "wallet is frozen or blocked"));
+      return Optional.of("wallet is frozen or blocked");
     }
-    return passOn(payment);
+    return Optional.empty();
   }
 }

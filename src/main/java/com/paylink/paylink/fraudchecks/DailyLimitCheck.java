@@ -32,7 +32,7 @@ class DailyLimitCheck extends FraudCheckHandler {
   }
 
   @Override
-  Optional<Refusal> check(PaymentToCheck payment) {
+  Optional<String> refuse(PaymentToCheck payment) {
     LimitValues values = limits.current().getValues();
     VerificationLevel level = wallets.getCustomer(payment.customerId()).getLevel();
     BigDecimal limit = switch (level) {
@@ -42,9 +42,8 @@ class DailyLimitCheck extends FraudCheckHandler {
     Instant today = LocalDate.ofInstant(clock.instant(), CAIRO).atStartOfDay(CAIRO).toInstant();
     // the history already includes this payment
     if (history.billsSince(payment.customerId(), today).compareTo(limit) > 0) {
-      return Optional.of(new Refusal("DailyLimitCheck",
-          "the daily limit of " + limit + " EGP would be exceeded"));
+      return Optional.of("the daily limit of " + limit + " EGP would be exceeded");
     }
-    return passOn(payment);
+    return Optional.empty();
   }
 }

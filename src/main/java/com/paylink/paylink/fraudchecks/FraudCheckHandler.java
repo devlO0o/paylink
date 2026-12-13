@@ -2,7 +2,7 @@ package com.paylink.paylink.fraudchecks;
 
 import java.util.Optional;
 
-/** One link of the fraud chain (Chain of Responsibility). */
+/** One link of the fraud chain (Chain of Responsibility). Each link only knows its own rule. */
 abstract class FraudCheckHandler {
 
   private FraudCheckHandler next;
@@ -13,10 +13,15 @@ abstract class FraudCheckHandler {
     return next;
   }
 
-  /** Refuses the payment, or passes it to the next link. Empty when every link agrees. */
-  abstract Optional<Refusal> check(PaymentToCheck payment);
-
-  protected Optional<Refusal> passOn(PaymentToCheck payment) {
+  /** The first link that refuses stops the chain. Empty when every link agrees. */
+  final Optional<Refusal> check(PaymentToCheck payment) {
+    Optional<String> reason = refuse(payment);
+    if (reason.isPresent()) {
+      return Optional.of(new Refusal(getClass().getSimpleName(), reason.get()));
+    }
     return next == null ? Optional.empty() : next.check(payment);
   }
+
+  /** The reason the customer sees, or empty when this rule has nothing against the payment. */
+  abstract Optional<String> refuse(PaymentToCheck payment);
 }

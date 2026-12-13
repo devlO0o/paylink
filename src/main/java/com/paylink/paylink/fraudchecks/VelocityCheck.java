@@ -26,7 +26,7 @@ class VelocityCheck extends FraudCheckHandler {
   }
 
   @Override
-  Optional<Refusal> check(PaymentToCheck payment) {
+  Optional<String> refuse(PaymentToCheck payment) {
     Instant now = clock.instant();
     // the history already includes this payment
     if (history.attemptsSince(payment.customerId(), now.minus(WINDOW)) > MAX_PAYMENTS) {
@@ -34,8 +34,8 @@ class VelocityCheck extends FraudCheckHandler {
           + " seconds, blocked for " + BLOCK_FOR.toMinutes() + " minutes";
       wallets.restrict(payment.walletId(), RestrictionReason.VELOCITY, reason, null,
           now.plus(BLOCK_FOR));
-      return Optional.of(new Refusal("VelocityCheck", reason));
+      return Optional.of(reason);
     }
-    return passOn(payment);
+    return Optional.empty();
   }
 }

@@ -12,13 +12,13 @@ class AmountLimitCheck extends FraudCheckHandler {
   }
 
   @Override
-  Optional<Refusal> check(PaymentToCheck payment) {
+  Optional<String> refuse(PaymentToCheck payment) {
     LimitValues values = limits.current().getValues();
     if (payment.billAmount().compareTo(values.minPayment()) < 0
         || payment.billAmount().compareTo(values.maxPayment()) > 0) {
-      return Optional.of(new Refusal("AmountLimitCheck", "amount must be between "
-          + values.minPayment() + " and " + values.maxPayment() + " EGP"));
+      return Optional.of("amount must be between " + values.minPayment() + " and "
+          + values.maxPayment() + " EGP");
     }
-    return passOn(payment);
+    return Optional.empty();
   }
 }
