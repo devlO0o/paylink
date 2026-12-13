@@ -1,6 +1,7 @@
 package com.paylink.paylink.feesandcommissions;
 
 import com.paylink.paylink.accountsandwallet.ErrorCode;
+import com.paylink.paylink.accountsandwallet.Money;
 import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.contract.FeeCalculator;
 import com.paylink.paylink.contract.ServiceCatalog;
@@ -38,12 +39,7 @@ class FeeService implements FeeCalculator {
     ServiceInfo service = catalog.find(serviceId).orElseThrow(
         () -> new WalletException(ErrorCode.SERVICE_NOT_FOUND, "service not found"));
     FeeRule rule = rules.findById(service.category()).orElseThrow();
-    FeeValues values = rule.getValues();
-    FeeStrategy strategy = switch (rule.getType()) {
-      case FIXED -> new FixedFeeStrategy(values.fixedFee());
-      case PERCENTAGE -> new PercentageFeeStrategy(values.percent(), values.minFee());
-      case TIERED -> new TieredFeeStrategy(values.threshold(), values.lowFee(), values.highFee());
-    };
+    FeeStrategy strategy = rule.getValues().strategy(rule.getType());
     for (Promotion promotion
         : promotions.findByBillerIdAndEndsAtAfter(service.billerId(), clock.instant())) {
       strategy = new PromotionFeeStrategy(strategy, promotion.getStartsAt(),
@@ -58,8 +54,7 @@ class FeeService implements FeeCalculator {
   }
 
   FeeQuote quote(UUID serviceId, BigDecimal amount) {
-    // 17 digits before the point is the most a money column can hold
-    if (amount.signum() <= 0 || amount.scale() > 2 || amount.precision() - amount.scale() > 17) {
+    if (!Money.isValid(amount) || amount.signum() == 0) {
       throw new WalletException(ErrorCode.INVALID_AMOUNT,
           "amount must be positive with at most 2 decimals");
     }

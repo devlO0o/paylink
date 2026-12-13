@@ -5,7 +5,6 @@ import com.paylink.paylink.accountsandwallet.ErrorCode;
 import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.contract.BillerCategory;
 import com.paylink.paylink.notifications.AuditLog;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -39,19 +38,7 @@ class FeeAdminService {
   @Transactional
   FeeRule changeRule(BillerCategory category, FeeValues values) {
     FeeRule rule = rules.findById(category).orElseThrow();
-    boolean valid = switch (rule.getType()) {
-      case FIXED -> isFee(values.fixedFee()) && values.percent() == null
-          && values.minFee() == null && values.threshold() == null && values.lowFee() == null
-          && values.highFee() == null;
-      case PERCENTAGE -> isFee(values.percent())
-          && values.percent().compareTo(new BigDecimal("100")) <= 0 && isFee(values.minFee())
-          && values.fixedFee() == null && values.threshold() == null && values.lowFee() == null
-          && values.highFee() == null;
-      case TIERED -> isFee(values.threshold()) && isFee(values.lowFee())
-          && isFee(values.highFee()) && values.fixedFee() == null && values.percent() == null
-          && values.minFee() == null;
-    };
-    if (!valid) {
+    if (!values.fit(rule.getType())) {
       String expected = switch (rule.getType()) {
         case FIXED -> "send only fixedFee, 0 or more with at most 2 decimals";
         case PERCENTAGE -> "send only percent (0 to 100) and minFee, with at most 2 decimals";
@@ -102,10 +89,5 @@ class FeeAdminService {
     audit.record(Actors.current(), "END_PROMOTION", "PROMOTION", id.toString(),
         "biller " + promotion.getBillerId(), null, "SUCCESS");
     return promotion;
-  }
-
-  private static boolean isFee(BigDecimal value) {
-    return value != null && value.signum() >= 0 && value.stripTrailingZeros().scale() <= 2
-        && value.precision() - value.scale() <= 17;
   }
 }
