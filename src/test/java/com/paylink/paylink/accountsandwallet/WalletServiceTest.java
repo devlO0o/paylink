@@ -183,7 +183,8 @@ class WalletServiceTest {
   void restrictedWalletCannotHoldUntilLifted() {
     UUID walletId = customerWallet("500.00");
     WalletRestriction freeze =
-        service.restrict(walletId, RestrictionReason.ADMIN_FREEZE, "suspicious", null);
+        service.restrict(walletId, RestrictionReason.ADMIN_FREEZE, "suspicious", "CASE-1",
+            null);
 
     assertRefused(() -> service.hold(walletId, money("10"), UUID.randomUUID()),
         ErrorCode.WALLET_RESTRICTED);
@@ -196,7 +197,8 @@ class WalletServiceTest {
   @Test
   void expiredRestrictionNoLongerBlocks() {
     UUID walletId = customerWallet("500.00");
-    service.restrict(walletId, RestrictionReason.VELOCITY, null, Instant.now().minusSeconds(1));
+    service.restrict(walletId, RestrictionReason.VELOCITY, null, null,
+        Instant.now().minusSeconds(1));
 
     assertThat(service.isRestricted(walletId)).isFalse();
     service.hold(walletId, money("10"), UUID.randomUUID());

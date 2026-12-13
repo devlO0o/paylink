@@ -38,12 +38,15 @@ public class WalletRestriction {
   @Column(nullable = false, updatable = false)
   private String createdBy;
 
+  @Column(updatable = false)
+  private String caseReference;
+
   /** For JPA only. */
   protected WalletRestriction() {
   }
 
-  WalletRestriction(UUID walletId, RestrictionReason reason, String note, Instant endsAt,
-      String createdBy) {
+  WalletRestriction(UUID walletId, RestrictionReason reason, String note, String caseReference,
+      Instant endsAt, String createdBy) {
     this.id = UUID.randomUUID();
     this.walletId = walletId;
     this.reason = reason;
@@ -51,6 +54,7 @@ public class WalletRestriction {
     this.startsAt = Instant.now();
     this.endsAt = endsAt;
     this.createdBy = createdBy;
+    this.caseReference = caseReference;
   }
 
   public UUID getId() {
@@ -75,6 +79,10 @@ public class WalletRestriction {
 
   public Instant getEndsAt() {
     return endsAt;
+  }
+
+  public String getCaseReference() {
+    return caseReference;
   }
 
   public Instant getLiftedAt() {

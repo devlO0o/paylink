@@ -6,7 +6,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -18,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class WalletService {
 
   private static final String WALLET = "WALLET";
+  private static final int MAX_WRONG_PINS = 3;
 
   private final CustomerRepository customers;
   private final AgentRepository agents;
@@ -25,15 +31,18 @@ public class WalletService {
   private final LedgerEntryRepository ledger;
   private final WalletRestrictionRepository restrictions;
   private final AuditLog audit;
+  private final PasswordEncoder encoder;
 
   WalletService(CustomerRepository customers, AgentRepository agents, WalletRepository wallets,
-      LedgerEntryRepository ledger, WalletRestrictionRepository restrictions, AuditLog audit) {
+      LedgerEntryRepository ledger, WalletRestrictionRepository restrictions, AuditLog audit,
+      PasswordEncoder encoder) {
     this.customers = customers;
     this.agents = agents;
     this.wallets = wallets;
     this.ledger = ledger;
     this.restrictions = restrictions;
     this.audit = audit;
+    this.encoder = encoder;
   }
 
   /** Creates a BASIC customer and their empty wallet. Day 2 registration calls this after OTP. */
@@ -44,7 +53,7 @@ public class WalletService {
     }
     Customer customer = customers.save(new Customer(name, phone));
     Wallet wallet = wallets.save(new Wallet(WalletType.CUSTOMER, customer.getId()));
-    audit.record(AuditLog.SYSTEM, "CREATE_CUSTOMER", "CUSTOMER", customer.getId().toString(),
+    audit.record(Actors.current(), "CREATE_CUSTOMER", "CUSTOMER", customer.getId().toString(),
         "wallet " + wallet.getId(), null, "SUCCESS");
     return customer;
   }
@@ -58,7 +67,7 @@ public class WalletService {
     }
     Agent agent = agents.save(new Agent(shopName, terminalId));
     Wallet wallet = wallets.save(new Wallet(WalletType.AGENT, agent.getId()));
-    audit.record(AuditLog.SYSTEM, "CREATE_AGENT", "AGENT", agent.getId().toString(),
+    audit.record(Actors.current(), "CREATE_AGENT", "AGENT", agent.getId().toString(),
         "wallet " + wallet.getId(), null, "SUCCESS");
     return agent;
   }
@@ -68,6 +77,65 @@ public class WalletService {
   public Customer getCustomer(UUID customerId) {
     return customers.findById(customerId).orElseThrow(
         () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
+  }
+
+  /**
+   * Checks the customer's payment PIN (FR-16); returns normally when it is right. The 3rd wrong PIN
+   * in a row locks it until the customer sets a new one. Runs in its own transaction, so a wrong
+   * try stays counted even if the caller rolls back.
+   *
+   * @throws WalletException CUSTOMER_NOT_FOUND, PIN_NOT_SET, PIN_LOCKED or WRONG_PIN
+   */
+  @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = WalletException.class)
+  public void checkPin(UUID customerId, String pin) {
+    Customer customer = customers.lockById(customerId).orElseThrow(
+        () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
+    if (!customer.hasPin()) {
+      throw new WalletException(ErrorCode.PIN_NOT_SET, "set a payment PIN first");
+    }
+    if (customer.getPinFailures() >= MAX_WRONG_PINS) {
+      throw pinLocked();
+    }
+    if (pin != null && encoder.matches(pin, customer.getPinHash())) {
+      customer.setPinFailures(0);
+      return;
+    }
+    customer.setPinFailures(customer.getPinFailures() + 1);
+    auditPin("WRONG_PIN", customerId);
+    if (customer.getPinFailures() >= MAX_WRONG_PINS) {
+      auditPin("LOCK_PIN", customerId);
+      throw pinLocked();
+    }
+    throw new WalletException(ErrorCode.WRONG_PIN, "wrong PIN");
+  }
+
+  private void auditPin(String action, UUID customerId) {
+    audit.record(Actors.current(), action, "CUSTOMER", customerId.toString(), null, null,
+        "REFUSED");
+  }
+
+  private static WalletException pinLocked() {
+    return new WalletException(ErrorCode.PIN_LOCKED, "PIN is locked; set a new one to unlock it");
+  }
+
+  /** The customer's own wallet id. */
+  @Transactional(readOnly = true)
+  UUID walletOf(UUID customerId) {
+    return wallets.findByWalletTypeAndOwnerId(WalletType.CUSTOMER, customerId)
+        .orElseThrow(this::walletNotFound).getId();
+  }
+
+  /** One page of a wallet's ledger, newest first (FR-08). */
+  @Transactional(readOnly = true)
+  Page<LedgerEntry> history(UUID walletId, int page, int size) {
+    return ledger.findByWalletId(walletId,
+        PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")));
+  }
+
+  /** Active restrictions on a wallet. */
+  @Transactional(readOnly = true)
+  List<WalletRestriction> activeRestrictions(UUID walletId) {
+    return restrictions.findActive(walletId, Instant.now());
   }
 
   /** Current wallet state (stored balances). */
@@ -144,12 +212,13 @@ public class WalletService {
   /** Freezes or blocks a wallet until {@code endsAt}, or until lifted when it is null. */
   @Transactional
   public WalletRestriction restrict(UUID walletId, RestrictionReason reason, String note,
-      Instant endsAt) {
+      String caseReference, Instant endsAt) {
     getWallet(walletId);
     WalletRestriction restriction = restrictions.save(
-        new WalletRestriction(walletId, reason, note, endsAt, AuditLog.SYSTEM));
-    audit.record(AuditLog.SYSTEM, "RESTRICT_WALLET", WALLET, walletId.toString(),
-        reason + (note == null ? "" : ": " + note), null, "SUCCESS");
+        new WalletRestriction(walletId, reason, note, caseReference, endsAt, Actors.current()));
+    audit.record(Actors.current(), "RESTRICT_WALLET", WALLET, walletId.toString(),
+        reason + (note == null ? "" : ": " + note)
+            + (caseReference == null ? "" : " (case " + caseReference + ")"), null, "SUCCESS");
     return restriction;
   }
 
@@ -158,8 +227,11 @@ public class WalletService {
   public void liftRestriction(UUID restrictionId) {
     WalletRestriction restriction = restrictions.findById(restrictionId).orElseThrow(
         () -> new WalletException(ErrorCode.RESTRICTION_NOT_FOUND, "restriction not found"));
+    if (restriction.getLiftedAt() != null) {
+      return; // already lifted: a repeat changes nothing
+    }
     restriction.lift();
-    audit.record(AuditLog.SYSTEM, "LIFT_RESTRICTION", WALLET,
+    audit.record(Actors.current(), "LIFT_RESTRICTION", WALLET,
         restriction.getWalletId().toString(), restriction.getReason().name(), null, "SUCCESS");
   }
 
@@ -199,7 +271,7 @@ public class WalletService {
   private void post(Wallet wallet, EntryType type, BigDecimal amount, UUID paymentId,
       String reason, String action) {
     ledger.save(new LedgerEntry(wallet.getId(), type, amount, paymentId, reason));
-    audit.record(AuditLog.SYSTEM, action, WALLET, wallet.getId().toString(),
+    audit.record(Actors.current(), action, WALLET, wallet.getId().toString(),
         paymentId == null ? reason : "payment " + paymentId, amount, "SUCCESS");
   }
 
