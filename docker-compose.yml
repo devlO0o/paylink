@@ -13,6 +13,9 @@ services:
       timeout: 5s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+
   app:
     build: .
     ports:
@@ -22,6 +25,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-paylink}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
       PAYLINK_ADMIN_PASSWORD: ${PAYLINK_ADMIN_PASSWORD:?set PAYLINK_ADMIN_PASSWORD}
+      SPRING_RABBITMQ_HOST: rabbitmq
     depends_on:
       db:
         condition: service_healthy
