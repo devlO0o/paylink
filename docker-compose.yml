@@ -21,6 +21,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-paylink}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-paylink}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      PAYLINK_ADMIN_PASSWORD: ${PAYLINK_ADMIN_PASSWORD:?set PAYLINK_ADMIN_PASSWORD}
     depends_on:
       db:
         condition: service_healthy

@@ -25,4 +25,6 @@ jobs:
         run: ./mvnw -B verify
 
       - name: Docker images build
+        env:
+          PAYLINK_ADMIN_PASSWORD: ci-dummy-password # only needed so compose can read the file
         run: docker compose build
