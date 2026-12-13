@@ -1,5 +1,6 @@
 package com.paylink.paylink.accountsandwallet;
 
+import com.paylink.paylink.contract.CustomerContacts;
 import com.paylink.paylink.contract.WalletLookup;
 import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
@@ -21,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
  * record, all in one transaction.
  */
 @Service
-public class WalletService implements WalletLookup {
+public class WalletService implements WalletLookup, CustomerContacts {
 
   private static final String WALLET = "WALLET";
   private static final int MAX_WRONG_PINS = 3;
@@ -78,6 +79,12 @@ public class WalletService implements WalletLookup {
   public Customer getCustomer(UUID customerId) {
     return customers.findById(customerId).orElseThrow(
         () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public String phoneOf(UUID customerId) {
+    return getCustomer(customerId).getPhone();
   }
 
   /**
@@ -164,13 +171,19 @@ public class WalletService implements WalletLookup {
   /** Adds money to a customer wallet right away (instant top-up for now). */
   @Transactional
   public void topUp(UUID walletId, BigDecimal amount, TopUpSource source) {
+    topUp(walletId, amount, source.name());
+  }
+
+  /** The same with a longer reason in the ledger, for example which agent took the cash. */
+  @Transactional
+  void topUp(UUID walletId, BigDecimal amount, String reason) {
     requireValidAmount(amount);
     Wallet wallet = lock(walletId);
     if (wallet.getWalletType() != WalletType.CUSTOMER) {
       throw new WalletException(ErrorCode.TOP_UP_NOT_ALLOWED, "only customer wallets take top-ups");
     }
     wallet.addAvailable(amount);
-    post(wallet, EntryType.TOP_UP, amount, null, source.name(), "TOP_UP");
+    post(wallet, EntryType.TOP_UP, amount, null, reason, "TOP_UP");
   }
 
   /**

@@ -67,7 +67,7 @@ class WalletController {
   Balance topUp(@AuthenticationPrincipal UserPrincipal user, @PathVariable UUID walletId,
       @RequestBody TopUpRequest body) {
     accounts.ownedWallet(user, walletId);
-    // AGENT_CASH comes with the agent deposit feature (FR-06)
+    // AGENT_CASH only comes from an agent, see AgentCashService
     if (!"CARD".equals(body.source()) && !"BANK_TRANSFER".equals(body.source())) {
       throw new WalletException(ErrorCode.INVALID_TOP_UP_SOURCE,
           "source must be CARD or BANK_TRANSFER");

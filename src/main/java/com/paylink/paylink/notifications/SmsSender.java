@@ -1,8 +1,8 @@
 package com.paylink.paylink.notifications;
 
-/** Sends a text message to a phone. Day 4 adds retries and real providers. */
+/** Sends a text message to a phone. */
 public interface SmsSender {
 
-  /** Sends one SMS. */
+  /** Sends one SMS. Throws when the provider is down. */
   void send(String phone, String message);
 }
