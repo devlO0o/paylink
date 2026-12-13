@@ -20,6 +20,7 @@ import com.paylink.paylink.contract.PaymentHistory;
 import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -57,7 +58,8 @@ class FraudCheckServiceTest {
 
   private FraudResult checkAt(Instant now, String bill) {
     BigDecimal amount = money(bill);
-    return new FraudCheckService(wallets, history, limits, audit,
+    return new FraudCheckService(wallets, history, limits,
+        new VelocityRule(5, Duration.ofSeconds(60), Duration.ofMinutes(10)), audit,
         Clock.fixed(now, ZoneOffset.UTC))
         .check(CUSTOMER, WALLET, amount, amount.add(money("2.50")));
   }

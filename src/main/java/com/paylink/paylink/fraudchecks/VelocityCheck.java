@@ -4,24 +4,22 @@ import com.paylink.paylink.accountsandwallet.RestrictionReason;
 import com.paylink.paylink.accountsandwallet.WalletService;
 import com.paylink.paylink.contract.PaymentHistory;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
-/** The 6th attempt within 60 seconds is refused and blocks the wallet (AC-16-C). */
+/** Too many attempts in a short time are refused and block the wallet (AC-16-C). */
 class VelocityCheck extends FraudCheckHandler {
-
-  private static final int MAX_PAYMENTS = 5;
-  private static final Duration WINDOW = Duration.ofSeconds(60);
-  private static final Duration BLOCK_FOR = Duration.ofMinutes(10);
 
   private final WalletService wallets;
   private final PaymentHistory history;
+  private final VelocityRule rule;
   private final Clock clock;
 
-  VelocityCheck(WalletService wallets, PaymentHistory history, Clock clock) {
+  VelocityCheck(WalletService wallets, PaymentHistory history, VelocityRule rule,
+      Clock clock) {
     this.wallets = wallets;
     this.history = history;
+    this.rule = rule;
     this.clock = clock;
   }
 
@@ -29,11 +27,13 @@ class VelocityCheck extends FraudCheckHandler {
   Optional<String> refuse(PaymentToCheck payment) {
     Instant now = clock.instant();
     // the history already includes this payment
-    if (history.attemptsSince(payment.customerId(), now.minus(WINDOW)) > MAX_PAYMENTS) {
-      String reason = "more than " + MAX_PAYMENTS + " payments in " + WINDOW.toSeconds()
-          + " seconds, blocked for " + BLOCK_FOR.toMinutes() + " minutes";
+    if (history.attemptsSince(payment.customerId(), now.minus(rule.window()))
+        > rule.maxPayments()) {
+      String reason = "more than " + rule.maxPayments() + " payments in "
+          + rule.window().toSeconds() + " seconds, blocked for "
+          + rule.blockFor().toMinutes() + " minutes";
       wallets.restrict(payment.walletId(), RestrictionReason.VELOCITY, reason, null,
-          now.plus(BLOCK_FOR));
+          now.plus(rule.blockFor()));
       return Optional.of(reason);
     }
     return Optional.empty();

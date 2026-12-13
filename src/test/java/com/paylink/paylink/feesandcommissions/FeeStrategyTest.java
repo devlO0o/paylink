@@ -16,6 +16,8 @@ class FeeStrategyTest {
   private static final Instant START = Instant.parse("2026-12-14T00:00:00Z");
   private static final Instant END = Instant.parse("2026-12-20T00:00:00Z");
 
+  private final CommissionPolicy commissions = new CommissionPolicy(money("0.40"));
+
   private static BigDecimal money(String value) {
     return new BigDecimal(value);
   }
@@ -64,11 +66,11 @@ class FeeStrategyTest {
   @ParameterizedTest
   @CsvSource({"2.50, 1.00", "1.00, 0.40", "1.01, 0.40", "1.52, 0.61", "0.00, 0.00"})
   void agentGetsFortyPercentOfTheFee(String fee, String commission) {
-    assertThat(new CommissionPolicy().commissionFor(money(fee))).isEqualTo(money(commission));
+    assertThat(commissions.commissionFor(money(fee))).isEqualTo(money(commission));
   }
 
   @Test
   void commissionNeverHasMoreThanTwoDecimals() {
-    assertThat(new CommissionPolicy().commissionFor(money("1.13")).scale()).isEqualTo(2);
+    assertThat(commissions.commissionFor(money("1.13")).scale()).isEqualTo(2);
   }
 }

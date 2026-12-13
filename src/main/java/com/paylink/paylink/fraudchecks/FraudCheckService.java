@@ -10,23 +10,25 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Builds the chain in the order of the class diagram and records every refusal. */
 @Service
+@EnableConfigurationProperties(VelocityRule.class)
 class FraudCheckService implements FraudChain {
 
   private final FraudCheckHandler first;
   private final AuditLog audit;
 
   FraudCheckService(WalletService wallets, PaymentHistory history,
-      PaymentLimitsRepository limits, AuditLog audit, Clock clock) {
+      PaymentLimitsRepository limits, VelocityRule velocity, AuditLog audit, Clock clock) {
     this.audit = audit;
     this.first = new BlockedAccountCheck(wallets);
     first.setNext(new AmountLimitCheck(limits))
         .setNext(new DailyLimitCheck(wallets, history, limits, clock))
-        .setNext(new VelocityCheck(wallets, history, clock));
+        .setNext(new VelocityCheck(wallets, history, velocity, clock));
   }
 
   @Override
