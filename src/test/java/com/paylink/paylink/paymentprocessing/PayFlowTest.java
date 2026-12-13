@@ -1,6 +1,8 @@
 package com.paylink.paylink.paymentprocessing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -313,7 +315,7 @@ class PayFlowTest {
 
   @Test
   void missingKeyIsBadRequest() throws Exception {
-    mockMvc.perform(post("/api/payments")
+    mockMvc.perform(post("/api/payments").with(user("test")).with(csrf())
             .contentType(MediaType.APPLICATION_JSON)
             .content(body(null, "350.00")))
         .andExpect(status().isBadRequest())
@@ -338,7 +340,7 @@ class PayFlowTest {
   }
 
   private ResultActions pay(UUID agentId, String amount) throws Exception {
-    return mockMvc.perform(post("/api/payments")
+    return mockMvc.perform(post("/api/payments").with(user("test")).with(csrf())
         .header("Idempotency-Key", key)
         .contentType(MediaType.APPLICATION_JSON)
         .content(body(agentId, amount)));
