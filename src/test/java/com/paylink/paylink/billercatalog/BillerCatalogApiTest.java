@@ -87,7 +87,7 @@ class BillerCatalogApiTest {
   }
 
   @Test
-  void adminAddsABillerAndServiceAndCustomersSeeThem() throws Exception {
+  void adminAddsBillerAndServiceAndCustomersSeeThem() throws Exception {
     String billerId = newBiller();
     String serviceId = newService(billerId);
 
@@ -102,7 +102,7 @@ class BillerCatalogApiTest {
   }
 
   @Test
-  void aDisabledServiceCannotBePaidAndIsHidden() throws Exception {
+  void disabledServiceCannotBePaidAndIsHidden() throws Exception {
     String billerId = newBiller();
     String serviceId = newService(billerId);
 
@@ -116,7 +116,7 @@ class BillerCatalogApiTest {
   }
 
   @Test
-  void disablingABillerStopsAllItsServices() throws Exception {
+  void disablingBillerStopsAllItsServices() throws Exception {
     String billerId = newBiller();
     String serviceId = newService(billerId);
 
@@ -130,7 +130,7 @@ class BillerCatalogApiTest {
   }
 
   @Test
-  void adminEditsTheLimitsOfAService() throws Exception {
+  void adminEditsTheLimitsOfService() throws Exception {
     String serviceId = newService(newBiller());
 
     mvc.perform(put("/api/admin/services/" + serviceId).with(user("test").roles("ADMIN"))
@@ -143,7 +143,7 @@ class BillerCatalogApiTest {
   }
 
   @Test
-  void aSecondBillerWithTheSameCodeIsRefused() throws Exception {
+  void secondBillerWithTheSameCodeIsRefused() throws Exception {
     asAdmin("/api/admin/billers", """
         {"code": "ELECTROCO", "name": "Again", "adapterKey": "FAKE"}""")
         .andExpect(status().isConflict())
