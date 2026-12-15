@@ -57,7 +57,9 @@ void on(PaymentEvent event) {
 }
 ```
 
-## Critique (draft, to be edited by Thomas William)
+## Critique
+
+**My main point:** RabbitMQ is too much for a project of our size. It is one more program to run, and events inside the app would be enough. We use it because the brief asks for it and to show what it adds.
 
 **Wrong**
 - The AI first added the wrong library, `spring-boot-starter-amqp`. In our Spring Boot version the one for RabbitMQ is `spring-boot-starter-rabbitmq`. It was found before the commit by checking the library's content.
@@ -70,4 +72,3 @@ void on(PaymentEvent event) {
 - An event is published just after the payment's transaction. If the app stops in between, that event is lost, even with the outbox.
 - An event can arrive twice. Every receiver must handle that, and a new one that forgets it would work twice.
 - It is harder to see who reacts to a payment, because no code calls the receivers directly.
-- Three containers are needed instead of two. For our size the version inside the app would be enough. We use RabbitMQ because the brief asks for it and to show what it adds.
