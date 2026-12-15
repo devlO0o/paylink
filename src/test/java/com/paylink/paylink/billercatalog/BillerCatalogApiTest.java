@@ -157,17 +157,20 @@ class BillerCatalogApiTest {
 
     // minimum above maximum
     asAdmin(url, """
-        {"code": "X1", "name": "X", "category": "WATER", "minAmount": 50, "maxAmount": 5}""")
+        {"code": "X1", "name": "X", "category": "WATER", "minAmount": 50, "maxAmount": 5,
+         "supportsInquiry": true}""")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_SERVICE"));
     // a regex that does not compile
     asAdmin(url, """
         {"code": "X2", "name": "X", "category": "WATER", "minAmount": 5, "maxAmount": 50,
+         "supportsInquiry": true,
          "fields": [{"key": "a", "label": "A", "regex": "[0-9"}]}""")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_SERVICE"));
     asAdmin("/api/admin/billers/" + UUID.randomUUID() + "/services", """
-        {"code": "X3", "name": "X", "category": "WATER", "minAmount": 5, "maxAmount": 50}""")
+        {"code": "X3", "name": "X", "category": "WATER", "minAmount": 5, "maxAmount": 50,
+         "supportsInquiry": true}""")
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("BILLER_NOT_FOUND"));
   }
