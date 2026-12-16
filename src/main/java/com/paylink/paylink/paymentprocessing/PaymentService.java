@@ -23,7 +23,6 @@ import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -51,11 +50,10 @@ class PaymentService {
   private final RetryPolicy retries;
   private final Clock clock;
 
-  // shortcut: @Lazy lets the app start without the teammates' classes, remove when they are on main
   PaymentService(IdempotencyStore idempotency, PaymentRepository payments,
       PaymentStatusChangeRepository history, TransactionTemplate transaction,
-      ApplicationEventPublisher events, WalletService wallets, @Lazy WalletLookup walletLookup,
-      @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers,
+      ApplicationEventPublisher events, WalletService wallets, WalletLookup walletLookup,
+      FeeCalculator fees, FraudChain fraudChain, BillerGateway billers,
       AuditLog audit, RetryPolicy retries, Clock clock) {
     this.idempotency = idempotency;
     this.payments = payments;

@@ -13,7 +13,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,8 +34,7 @@ class RetryScheduler {
   private final Duration billerTimeout;
   private final Clock clock;
 
-  // @Lazy for the same reason as in PaymentService
-  RetryScheduler(PaymentRepository payments, PaymentService service, @Lazy BillerGateway billers,
+  RetryScheduler(PaymentRepository payments, PaymentService service, BillerGateway billers,
       TransactionTemplate transaction, RetryPolicy policy,
       @Value("${paylink.billers.timeout}") Duration billerTimeout, Clock clock) {
     this.payments = payments;
