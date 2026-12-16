@@ -9,21 +9,31 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
-/** The pay endpoint. Errors are ProblemDetail with a code, a refused payment is not an error. */
+/**
+ * Pays a bill and reads payments. Errors are ProblemDetail with a code, a refused payment is not an
+ * error.
+ */
 @RestController
 class PaymentController {
 
   private final PaymentService service;
+  private final PaymentReader reader;
 
-  PaymentController(PaymentService service) {
+  PaymentController(PaymentService service, PaymentReader reader) {
     this.service = service;
+    this.reader = reader;
   }
 
   @PostMapping("/api/payments")
@@ -40,6 +50,17 @@ class PaymentController {
       case INITIATED, FUNDS_HELD, SENT_TO_BILLER, UNKNOWN -> HttpStatus.ACCEPTED;
     };
     return ResponseEntity.status(code).body(result);
+  }
+
+  @GetMapping("/api/payments/{id}")
+  PaymentResult byId(@AuthenticationPrincipal UserPrincipal user, @PathVariable UUID id) {
+    return reader.byId(user, id);
+  }
+
+  @GetMapping("/api/payments")
+  PaymentDetails byReference(@AuthenticationPrincipal UserPrincipal user,
+      @RequestParam String reference) {
+    return reader.byReference(user, reference);
   }
 
   private static void requireValid(String key, UUID customerId, PayBillRequest request) {
@@ -75,6 +96,12 @@ class PaymentController {
   @ExceptionHandler({MissingRequestHeaderException.class, HttpMessageNotReadableException.class})
   ProblemDetail unreadableRequest() {
     return problem(HttpStatus.BAD_REQUEST, "the Idempotency-Key header or the body is not valid");
+  }
+
+  @ExceptionHandler({MethodArgumentTypeMismatchException.class,
+      MissingServletRequestParameterException.class})
+  ProblemDetail badReadRequest() {
+    return problem(HttpStatus.BAD_REQUEST, "send a valid payment id or a reference");
   }
 
   private static ProblemDetail problem(HttpStatus status, String reason) {
