@@ -155,6 +155,10 @@ public class Payment {
     return failureReason;
   }
 
+  int getRetryCount() {
+    return retryCount;
+  }
+
   public PaymentStatus getStatus() {
     return status;
   }

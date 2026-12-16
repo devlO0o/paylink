@@ -48,7 +48,7 @@ class PaymentService {
   private final FraudChain fraudChain;
   private final BillerGateway billers;
   private final AuditLog audit;
-  private final RetrySettings retries;
+  private final RetryPolicy retries;
   private final Clock clock;
 
   // shortcut: @Lazy lets the app start without the teammates' classes, remove when they are on main
@@ -56,7 +56,7 @@ class PaymentService {
       PaymentStatusChangeRepository history, TransactionTemplate transaction,
       ApplicationEventPublisher events, WalletService wallets, @Lazy WalletLookup walletLookup,
       @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers,
-      AuditLog audit, RetrySettings retries, Clock clock) {
+      AuditLog audit, RetryPolicy retries, Clock clock) {
     this.idempotency = idempotency;
     this.payments = payments;
     this.history = history;

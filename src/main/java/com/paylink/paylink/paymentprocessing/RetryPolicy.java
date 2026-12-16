@@ -6,5 +6,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** When the biller is asked again, counted from when the payment became unknown. */
 @ConfigurationProperties("paylink.payments")
-record RetrySettings(List<Duration> retryAfter) {
+record RetryPolicy(List<Duration> retryAfter) {
+
+  int maxAttempts() {
+    return retryAfter.size();
+  }
 }
