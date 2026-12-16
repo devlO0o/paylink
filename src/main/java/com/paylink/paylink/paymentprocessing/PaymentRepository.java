@@ -19,6 +19,12 @@ interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
   Optional<Payment> findByReference(String reference);
 
+  List<Payment> findTop100ByStatusAndUpdatedAtLessThanEqualOrderByUpdatedAt(PaymentStatus status,
+      Instant time);
+
+  List<Payment> findTop100ByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAt(
+      PaymentStatus status, Instant time);
+
   @Query("select coalesce(sum(p.billAmount), 0) from Payment p where p.customerId = :customerId"
       + " and p.createdAt >= :since and p.status not in :excluded")
   BigDecimal sumBills(UUID customerId, Instant since, List<PaymentStatus> excluded);

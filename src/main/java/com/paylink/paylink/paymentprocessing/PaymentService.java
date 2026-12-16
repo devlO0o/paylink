@@ -16,6 +16,7 @@ import com.paylink.paylink.contract.PaymentUnknown;
 import com.paylink.paylink.contract.WalletLookup;
 import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -47,13 +48,15 @@ class PaymentService {
   private final FraudChain fraudChain;
   private final BillerGateway billers;
   private final AuditLog audit;
+  private final RetrySettings retries;
+  private final Clock clock;
 
   // shortcut: @Lazy lets the app start without the teammates' classes, remove when they are on main
   PaymentService(IdempotencyStore idempotency, PaymentRepository payments,
       PaymentStatusChangeRepository history, TransactionTemplate transaction,
       ApplicationEventPublisher events, WalletService wallets, @Lazy WalletLookup walletLookup,
       @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers,
-      AuditLog audit) {
+      AuditLog audit, RetrySettings retries, Clock clock) {
     this.idempotency = idempotency;
     this.payments = payments;
     this.history = history;
@@ -65,6 +68,8 @@ class PaymentService {
     this.fraudChain = fraudChain;
     this.billers = billers;
     this.audit = audit;
+    this.retries = retries;
+    this.clock = clock;
   }
 
   /**
@@ -221,7 +226,10 @@ class PaymentService {
   }
 
   private Payment timeout(Payment payment) {
-    Payment unknown = changeStatus(payment, "timeout", null, Payment::timeout);
+    Payment unknown = changeStatus(payment, "timeout", null, p -> {
+      p.timeout();
+      p.planFirstRetry(clock.instant(), retries.retryAfter());
+    });
     publish(new PaymentUnknown(unknown.getId(), unknown.getCustomerId(),
         unknown.getServiceId(), unknown.getReference(), unknown.getBillAmount(),
         unknown.getTotalAmount()));
