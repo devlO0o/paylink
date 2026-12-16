@@ -50,7 +50,8 @@ import org.springframework.test.web.servlet.ResultActions;
 @Import({TestcontainersConfiguration.class, FakeTeammates.class})
 class PayFlowTest {
 
-  private static final UUID SERVICE = UUID.randomUUID();
+  private static final UUID SERVICE =
+      UUID.fromString("00000000-0000-0000-0000-0000000000a1");
 
   @Autowired
   private MockMvc mockMvc;
@@ -351,7 +352,7 @@ class PayFlowTest {
   private String body(UUID agentId, String amount) {
     return """
         {"customerId": "%s", "agentId": %s, "serviceId": "%s",
-         "inputValues": {"meterNumber": "123"}, "amount": %s}
+         "inputValues": {"meterNumber": "123456"}, "amount": %s}
         """.formatted(customerId, agentId == null ? null : "\"" + agentId + "\"", SERVICE, amount);
   }
 

@@ -1,5 +1,7 @@
+
 package com.paylink.paylink.paymentprocessing;
 
+import com.paylink.paylink.accountsandwallet.ErrorCode;
 import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.accountsandwallet.WalletService;
 import com.paylink.paylink.contract.BillerGateway;
@@ -11,6 +13,7 @@ import com.paylink.paylink.contract.FraudResult;
 import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentFailed;
 import com.paylink.paylink.contract.PaymentUnknown;
+import com.paylink.paylink.contract.ServiceCatalog;
 import com.paylink.paylink.contract.WalletLookup;
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -40,13 +43,22 @@ class PaymentService {
   private final WalletLookup walletLookup;
   private final FeeCalculator fees;
   private final FraudChain fraudChain;
+  private final ServiceCatalog catalog;
   private final BillerGateway billers;
 
   // shortcut: @Lazy lets the app start without the teammates' classes, remove when they are on main
-  PaymentService(IdempotencyStore idempotency, PaymentRepository payments,
-      PaymentStatusChangeRepository history, TransactionTemplate transaction,
-      ApplicationEventPublisher events, WalletService wallets, @Lazy WalletLookup walletLookup,
-      @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers) {
+  PaymentService(
+      IdempotencyStore idempotency,
+      PaymentRepository payments,
+      PaymentStatusChangeRepository history,
+      TransactionTemplate transaction,
+      ApplicationEventPublisher events,
+      WalletService wallets,
+      @Lazy WalletLookup walletLookup,
+      @Lazy FeeCalculator fees,
+      @Lazy FraudChain fraudChain,
+      @Lazy ServiceCatalog catalog,
+      @Lazy BillerGateway billers) {
     this.idempotency = idempotency;
     this.payments = payments;
     this.history = history;
@@ -56,6 +68,7 @@ class PaymentService {
     this.walletLookup = walletLookup;
     this.fees = fees;
     this.fraudChain = fraudChain;
+    this.catalog = catalog;
     this.billers = billers;
   }
 
@@ -66,6 +79,22 @@ class PaymentService {
     if (old.isPresent()) {
       return retried(old.get());
     }
+
+    catalog.find(payment.getServiceId())
+        .orElseThrow(() -> new WalletException(
+            ErrorCode.SERVICE_NOT_FOUND, "service not found"));
+
+    catalog.validateInputValues(
+        payment.getServiceId(), payment.getInputValues())
+        .ifPresent(reason -> {
+          throw new WalletException(ErrorCode.INVALID_SERVICE, reason);
+        });
+
+    catalog.validateAmount(
+        payment.getServiceId(), payment.getBillAmount())
+        .ifPresent(reason -> {
+          throw new WalletException(ErrorCode.INVALID_AMOUNT, reason);
+        });
 
     BigDecimal fee = fees.calculate(payment.getServiceId(), payment.getBillAmount());
     payment.addFee(fee, payment.getAgentId() == null ? BigDecimal.ZERO : fees.commission(fee));
