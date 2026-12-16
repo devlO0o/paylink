@@ -1,8 +1,12 @@
 package com.paylink.paylink.paymentprocessing;
 
+import static com.paylink.paylink.LoginAndPin.PIN;
+import static com.paylink.paylink.LoginAndPin.agent;
+import static com.paylink.paylink.LoginAndPin.customer;
+import static com.paylink.paylink.LoginAndPin.setPin;
+import static com.paylink.paylink.LoginAndPin.support;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,6 +46,8 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The whole pay flow through the endpoint: a 350.00 bill with a 2.50 fee, 1000.00 in wallet. */
 @SpringBootTest
@@ -79,6 +85,7 @@ class PayFlowTest {
     fakes.reset();
     key = UUID.randomUUID().toString();
     customerId = wallets.createCustomer("Sara", key.substring(0, 20)).getId();
+    setPin(jdbc, customerId);
     walletId = fakes.customerWallet(customerId);
     wallets.topUp(walletId, new BigDecimal("1000.00"), TopUpSource.CARD);
   }
@@ -201,6 +208,110 @@ class PayFlowTest {
     assertNoEvents();
   }
 
+  // ---------- who pays ----------
+
+  @Test
+  void customerCannotPayFromAnotherWallet() throws Exception {
+    UUID otherCustomer = wallets.createCustomer("Omar", "O" + key.substring(0, 18)).getId();
+
+    pay(customer(otherCustomer), body(customerId, "350.00", PIN));
+
+    assertWallet("1000.00", "0.00");
+    assertThat(history()).isEmpty();
+  }
+
+  @Test
+  void agentIdInTheBodyIsIgnored() throws Exception {
+    UUID agentId = wallets.createAgent("Shop", key).getId();
+
+    pay(customer(customerId), body(null, "350.00", PIN)
+        .replace("{\"customerId\"", "{\"agentId\": \"" + agentId + "\", \"customerId\""))
+        .andExpect(status().isOk());
+
+    assertThat(wallets.getWallet(fakes.agentWallet(agentId)).getAvailableBalance())
+        .isEqualByComparingTo("0");
+  }
+
+  @Test
+  void supportCannotPay() throws Exception {
+    assertBadRequest(pay(support(), body(customerId, "350.00", PIN)));
+  }
+
+  // ---------- the PIN ----------
+
+  @Test
+  void wrongPinIsRejectedBeforeTheFraudCheck() throws Exception {
+    fakes.fraudResult = new FraudResult(false, "daily limit reached");
+
+    pay(customer(customerId), body(null, "350.00", "0000"))
+        .andExpect(status().is(422))
+        .andExpect(jsonPath("$.status").value("REJECTED"))
+        .andExpect(jsonPath("$.reason").value("wrong PIN"));
+
+    assertRejected();
+  }
+
+  @Test
+  void agentPaymentNeedsThePinOfTheCustomer() throws Exception {
+    UUID agentId = wallets.createAgent("Shop", key).getId();
+
+    pay(agent(agentId), body(customerId, "350.00", "0000"))
+        .andExpect(status().is(422))
+        .andExpect(jsonPath("$.reason").value("wrong PIN"));
+
+    assertRejected();
+    assertThat(wrongTries()).isEqualTo(1);
+  }
+
+  @Test
+  void lockedPinIsRejected() throws Exception {
+    jdbc.update("update customer set pin_failures = 3 where id = ?", customerId);
+
+    pay("350.00")
+        .andExpect(status().is(422))
+        .andExpect(jsonPath("$.status").value("REJECTED"))
+        .andExpect(jsonPath("$.reason").value("PIN is locked; set a new one to unlock it"));
+
+    assertRejected();
+  }
+
+  @Test
+  void customerWithoutPinIsRejected() throws Exception {
+    jdbc.update("update customer set pin_hash = null where id = ?", customerId);
+
+    pay("350.00")
+        .andExpect(status().is(422))
+        .andExpect(jsonPath("$.status").value("REJECTED"))
+        .andExpect(jsonPath("$.reason").value("set a payment PIN first"));
+
+    assertRejected();
+  }
+
+  @Test
+  void sameRequestAgainIsNotAnotherWrongTry() throws Exception {
+    for (int i = 0; i < 4; i++) {
+      pay(customer(customerId), body(null, "350.00", "0000"))
+          .andExpect(status().is(422))
+          .andExpect(jsonPath("$.reason").value("wrong PIN"));
+    }
+
+    assertRejected();
+    assertThat(wrongTries()).isEqualTo(1);
+  }
+
+  @Test
+  void pinIsHiddenWhenTheRequestIsPrinted() {
+    PayBillRequest request =
+        new JsonMapper().readValue(body(null, "350.00", "0000"), PayBillRequest.class);
+
+    assertThat(request.toString()).contains("pin=***").doesNotContain("pin=0000");
+  }
+
+  private int wrongTries() {
+    return jdbc.queryForObject("select pin_failures from customer where id = ?", Integer.class,
+        customerId);
+  }
+
   // ---------- idempotency key ----------
 
   @Test
@@ -244,8 +355,8 @@ class PayFlowTest {
 
     pay("400.00")
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.status").value("CONFLICT"))
-        .andExpect(jsonPath("$.reason").isNotEmpty());
+        .andExpect(jsonPath("$.code").value("CONFLICT"))
+        .andExpect(jsonPath("$.detail").isNotEmpty());
 
     assertWallet("647.50", "0.00");
   }
@@ -257,7 +368,7 @@ class PayFlowTest {
     BigDecimal feesBefore = feeIncome();
     UUID agentId = wallets.createAgent("Shop", key).getId();
 
-    pay(agentId, "350.00").andExpect(status().isOk());
+    pay(agent(agentId), body(customerId, "350.00", PIN)).andExpect(status().isOk());
 
     assertThat(feeIncome().subtract(feesBefore)).isEqualByComparingTo("1.50");
     assertThat(wallets.getWallet(fakes.agentWallet(agentId)).getAvailableBalance())
@@ -270,7 +381,7 @@ class PayFlowTest {
     BigDecimal feesBefore = feeIncome();
     UUID agentId = wallets.createAgent("Shop", key).getId();
 
-    pay(agentId, "350.00")
+    pay(agent(agentId), body(customerId, "350.00", PIN))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("COMPLETED"));
 
@@ -309,50 +420,71 @@ class PayFlowTest {
   @ParameterizedTest
   @ValueSource(strings = {"0", "-5", "350.001", "null", "\"abc\""})
   void badAmountIsBadRequest(String amount) throws Exception {
-    pay(amount)
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.status").value("BAD_REQUEST"))
-        .andExpect(jsonPath("$.reason").isNotEmpty());
+    assertBadRequest(pay(amount));
   }
 
   @Test
   void missingKeyIsBadRequest() throws Exception {
-    mockMvc.perform(post("/api/payments").with(user("test")).with(csrf())
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(body(null, "350.00")))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.status").value("BAD_REQUEST"))
-        .andExpect(jsonPath("$.reason").isNotEmpty());
+    assertBadRequest(mockMvc.perform(post("/api/payments").with(customer(customerId)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(body(null, "350.00", PIN))));
   }
 
   @Test
-  void unknownCustomerIsRefused() throws Exception {
-    customerId = UUID.randomUUID();
+  void missingPinIsBadRequest() throws Exception {
+    assertBadRequest(pay(customer(customerId), body(null, "350.00", null)));
 
-    pay("350.00")
-        .andExpect(status().is(422))
-        .andExpect(jsonPath("$.status").value("UNPROCESSABLE_CONTENT"))
-        .andExpect(jsonPath("$.reason").value("wallet not found"));
+    assertThat(wrongTries()).isZero();
+  }
+
+  @Test
+  void agentMustSayWhichCustomerPays() throws Exception {
+    UUID agentId = wallets.createAgent("Shop", key).getId();
+
+    assertBadRequest(pay(agent(agentId), body(null, "350.00", PIN)));
+  }
+
+  private void assertBadRequest(ResultActions answer) throws Exception {
+    answer.andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+        .andExpect(jsonPath("$.detail").isNotEmpty());
+    assertWallet("1000.00", "0.00");
+    assertThat(history()).isEmpty();
+  }
+
+  @Test
+  void unknownCustomerIsNotFound() throws Exception {
+    UUID agentId = wallets.createAgent("Shop", key).getId();
+
+    pay(agent(agentId), body(UUID.randomUUID(), "350.00", PIN))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("WALLET_NOT_FOUND"))
+        .andExpect(jsonPath("$.detail").value("wallet not found"));
   }
 
   // ---------- helpers ----------
 
   private ResultActions pay(String amount) throws Exception {
-    return pay(null, amount);
+    return pay(customer(customerId), body(null, amount, PIN));
   }
 
-  private ResultActions pay(UUID agentId, String amount) throws Exception {
-    return mockMvc.perform(post("/api/payments").with(user("test")).with(csrf())
+  private ResultActions pay(RequestPostProcessor login, String body) throws Exception {
+    return mockMvc.perform(post("/api/payments").with(login).with(csrf())
         .header("Idempotency-Key", key)
         .contentType(MediaType.APPLICATION_JSON)
-        .content(body(agentId, amount)));
+        .content(body));
   }
 
-  private String body(UUID agentId, String amount) {
+  /** Only an agent sends a customer id, the app sends null. */
+  private static String body(UUID customer, String amount, String pin) {
     return """
-        {"customerId": "%s", "agentId": %s, "serviceId": "%s",
-         "inputValues": {"meterNumber": "123"}, "amount": %s}
-        """.formatted(customerId, agentId == null ? null : "\"" + agentId + "\"", SERVICE, amount);
+        {"customerId": %s, "serviceId": "%s", "inputValues": {"meterNumber": "123"},
+         "amount": %s, "pin": %s}
+        """.formatted(quoted(customer), SERVICE, amount, quoted(pin));
+  }
+
+  private static String quoted(Object value) {
+    return value == null ? null : "\"" + value + "\"";
   }
 
   private void assertWallet(String available, String held) {

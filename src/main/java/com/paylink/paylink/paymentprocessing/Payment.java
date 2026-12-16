@@ -8,7 +8,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -65,6 +67,11 @@ public class Payment {
   private String failureReason;
 
   private String billerReference;
+
+  @Column(nullable = false)
+  private int retryCount;
+
+  private Instant nextRetryAt;
 
   @Version
   private long version;
@@ -148,6 +155,10 @@ public class Payment {
     return failureReason;
   }
 
+  int getRetryCount() {
+    return retryCount;
+  }
+
   public PaymentStatus getStatus() {
     return status;
   }
@@ -198,6 +209,19 @@ public class Payment {
   /** No answer from the biller within the timeout. */
   public void timeout() {
     status = state().timeout().status();
+  }
+
+  /** Plans when to ask the biller for the first time, after the payment became unknown. */
+  void planFirstRetry(Instant now, List<Duration> retryAfter) {
+    nextRetryAt = now.plus(retryAfter.getFirst());
+  }
+
+  /** Counts this retry and plans the next one, or none after the last. */
+  void planNextRetry(List<Duration> retryAfter) {
+    Instant unknownSince = nextRetryAt.minus(retryAfter.get(retryCount));
+    retryCount++;
+    nextRetryAt = retryCount < retryAfter.size()
+        ? unknownSince.plus(retryAfter.get(retryCount)) : null;
   }
 
   /** Hold released back to the wallet. Only a failed payment can be refunded, never an unknown. */

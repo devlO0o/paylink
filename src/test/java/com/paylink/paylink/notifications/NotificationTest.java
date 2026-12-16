@@ -1,5 +1,8 @@
 package com.paylink.paylink.notifications;
 
+import static com.paylink.paylink.LoginAndPin.PIN;
+import static com.paylink.paylink.LoginAndPin.customer;
+import static com.paylink.paylink.LoginAndPin.setPin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -100,6 +103,7 @@ class NotificationTest {
         Optional.of(new ServiceInfo(BillerCategory.ELECTRICITY, UUID.randomUUID())));
     billerAnswers(BillerResult.CONFIRMED, null);
     customerId = wallets.createCustomer("Sara", phone).getId();
+    setPin(jdbc, customerId);
     walletId = wallets.customerWallet(customerId);
     wallets.topUp(walletId, new BigDecimal("1000.00"), TopUpSource.CARD);
   }
@@ -110,11 +114,11 @@ class NotificationTest {
   }
 
   private ResultActions pay() throws Exception {
-    return mvc.perform(post("/api/payments").with(user("test")).with(csrf())
+    return mvc.perform(post("/api/payments").with(customer(customerId)).with(csrf())
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .contentType(MediaType.APPLICATION_JSON).content("""
-            {"customerId": "%s", "serviceId": "%s", "inputValues": {}, "amount": 350.00}"""
-            .formatted(customerId, UUID.randomUUID())));
+            {"serviceId": "%s", "inputValues": {}, "amount": 350.00, "pin": "%s"}"""
+            .formatted(UUID.randomUUID(), PIN)));
   }
 
   private Map<String, Object> payment() {
