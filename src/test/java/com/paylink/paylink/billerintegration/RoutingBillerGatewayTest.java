@@ -1,7 +1,10 @@
 package com.paylink.paylink.billerintegration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.paylink.paylink.accountsandwallet.ErrorCode;
+import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.contract.BillInquiry;
 import com.paylink.paylink.contract.BillerLookup;
 import com.paylink.paylink.contract.BillerResponse;
@@ -34,7 +37,13 @@ class RoutingBillerGatewayTest {
   }
 
   private RoutingBillerGateway gatewayWithRoute(String key, boolean active, long timeoutMillis) {
-    return gateway(id -> Optional.of(new BillerRoute(key, active)), timeoutMillis, fake);
+    return gatewayWithRoute(key, active, true, timeoutMillis);
+  }
+
+  private RoutingBillerGateway gatewayWithRoute(
+      String key, boolean active, boolean supportsInquiry, long timeoutMillis) {
+    return gateway(
+        id -> Optional.of(new BillerRoute(key, active, supportsInquiry)), timeoutMillis, fake);
   }
 
   private BillerResponse pay(RoutingBillerGateway gateway) {
@@ -111,6 +120,16 @@ class RoutingBillerGatewayTest {
   }
 
   @Test
+  void inquiryIsRejectedWhenTheServiceDoesNotSupportIt() {
+    RoutingBillerGateway gateway = gatewayWithRoute("FAKE", true, false, 1000);
+
+    assertThatThrownBy(() -> gateway.inquire(SERVICE, Map.of()))
+        .isInstanceOfSatisfying(WalletException.class, error ->
+            assertThat(error.getCode()).isEqualTo(ErrorCode.INVALID_SERVICE));
+    assertThat(fake.inquiryCalls.get()).isZero();
+  }
+
+  @Test
   void newBillerNeedsOnlyNewAdapter() {
     FakeAdapter newCo = new FakeAdapter("NEWCO");
     newCo.answer = () -> new BillerResponse(BillerResult.CONFIRMED, "N-1", null);
@@ -136,6 +155,7 @@ class RoutingBillerGatewayTest {
 
     private final String key;
     private final AtomicInteger calls = new AtomicInteger();
+    private final AtomicInteger inquiryCalls = new AtomicInteger();
     private Supplier<BillerResponse> answer =
         () -> new BillerResponse(BillerResult.CONFIRMED, "F-0", null);
 
@@ -157,6 +177,7 @@ class RoutingBillerGatewayTest {
 
     @Override
     public Optional<BillInquiry> inquire(Map<String, String> inputValues) {
+      inquiryCalls.incrementAndGet();
       return Optional.empty();
     }
 
