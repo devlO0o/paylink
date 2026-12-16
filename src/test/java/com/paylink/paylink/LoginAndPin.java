@@ -36,6 +36,11 @@ public final class LoginAndPin {
     return login(Role.SUPPORT, null, null);
   }
 
+  /** The admin is logged in. */
+  public static RequestPostProcessor admin() {
+    return login(Role.ADMIN, null, null);
+  }
+
   private static RequestPostProcessor login(Role role, UUID customerId, UUID agentId) {
     UserPrincipal user = new UserPrincipal(UUID.randomUUID(), "test", role, customerId, agentId);
     return authentication(UsernamePasswordAuthenticationToken.authenticated(user, null,
