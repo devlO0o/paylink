@@ -3,8 +3,7 @@ name: CI
 on:
   push:
     branches: ['**']
-    tags: ['**']
-  pull_request:
+    tags: ['**'] # no pull_request: the push already runs it, and the pull request shows that run
 
 permissions:
   contents: read
@@ -31,7 +30,15 @@ jobs:
           name: coverage
           path: target/site/jacoco
 
+      - uses: docker/setup-buildx-action@v4
+
       - name: Docker images build
         env:
           PAYLINK_ADMIN_PASSWORD: ci-dummy-password # only needed so compose can read the file
-        run: docker compose build
+        uses: docker/bake-action@v7 # builds what docker-compose.yml says
+        with:
+          source: .
+          # keeps the Docker layers of the app image, so the libraries are downloaded again only when pom.xml changes
+          set: |
+            app.cache-from=type=gha
+            app.cache-to=type=gha,mode=max
