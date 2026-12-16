@@ -20,10 +20,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Takes a payment through all its steps. Each status change is saved in its own transaction. */
 @Service
@@ -59,9 +57,17 @@ class PaymentService {
     this.billers = billers;
   }
 
-  /** Pays a bill, or returns the old payment without paying again if the key was used before. */
-  Payment pay(PayBillRequest request, String key) {
-    Payment payment = newPayment(request);
+  /**
+   * Pays a bill, or returns the old payment without paying again if the key was used before.
+   * The agent is null when the customer pays from the app.
+   */
+  Payment pay(UUID customerId, UUID agentId, PayBillRequest request, String key) {
+    if (agentId != null) {
+      // an unknown agent must stop here, not after the biller was paid
+      walletLookup.agentWallet(agentId);
+    }
+    Payment payment = new Payment(customerId, walletLookup.customerWallet(customerId), agentId,
+        request.serviceId(), request.inputValues(), request.amount());
     Optional<Payment> old = idempotency.findOld(payment, key);
     if (old.isPresent()) {
       return retried(old.get());
@@ -74,20 +80,7 @@ class PaymentService {
     if (!saved.isNew()) {
       return retried(saved.payment());
     }
-    return process(saved.payment());
-  }
-
-  private Payment newPayment(PayBillRequest request) {
-    try {
-      if (request.agentId() != null) {
-        // an unknown agent must stop here, not after the biller was paid
-        walletLookup.agentWallet(request.agentId());
-      }
-      return new Payment(request.customerId(), walletLookup.customerWallet(request.customerId()),
-          request.agentId(), request.serviceId(), request.inputValues(), request.amount());
-    } catch (WalletException e) {
-      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage(), e);
-    }
+    return process(saved.payment(), request.pin());
   }
 
   private Payment retried(Payment old) {
@@ -95,7 +88,13 @@ class PaymentService {
     return old;
   }
 
-  private Payment process(Payment payment) {
+  private Payment process(Payment payment, String pin) {
+    try {
+      // not inside a transaction of ours, because it saves the count of wrong tries itself
+      wallets.checkPin(payment.getCustomerId(), pin);
+    } catch (WalletException e) {
+      return reject(payment, e.getMessage());
+    }
     FraudResult fraud = fraudChain.check(payment.getCustomerId(), payment.getWalletId(),
         payment.getBillAmount(), payment.getTotalAmount());
     if (!fraud.passed()) {
