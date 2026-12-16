@@ -1,8 +1,11 @@
 package com.paylink.paylink.paymentprocessing;
 
+import static com.paylink.paylink.LoginAndPin.PIN;
+import static com.paylink.paylink.LoginAndPin.agent;
+import static com.paylink.paylink.LoginAndPin.customer;
+import static com.paylink.paylink.LoginAndPin.setPin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -29,6 +32,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -43,6 +47,9 @@ class PayWithRealSliceTest {
 
   @Autowired
   private WalletService wallets;
+
+  @Autowired
+  private JdbcTemplate jdbc;
 
   private UUID customerId;
   private UUID walletId;
@@ -69,17 +76,18 @@ class PayWithRealSliceTest {
   void customerWithMoney() {
     customerId = wallets.createCustomer("Sara", UUID.randomUUID().toString().substring(0, 20))
         .getId();
+    setPin(jdbc, customerId);
     walletId = wallets.customerWallet(customerId);
     wallets.topUp(walletId, new BigDecimal("6000.00"), TopUpSource.CARD);
   }
 
   private ResultActions pay(UUID agentId, String amount) throws Exception {
-    return mvc.perform(post("/api/payments").with(user("test")).with(csrf())
+    return mvc.perform(post("/api/payments")
+        .with(agentId == null ? customer(customerId) : agent(agentId)).with(csrf())
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .contentType(MediaType.APPLICATION_JSON).content("""
-            {"customerId": "%s", "agentId": %s, "serviceId": "%s", "inputValues": {},
-             "amount": %s}""".formatted(customerId, agentId == null ? null : "\"" + agentId + "\"",
-            UUID.randomUUID(), amount)));
+            {"customerId": "%s", "serviceId": "%s", "inputValues": {}, "amount": %s,
+             "pin": "%s"}""".formatted(customerId, UUID.randomUUID(), amount, PIN)));
   }
 
   private BigDecimal available(UUID wallet) {

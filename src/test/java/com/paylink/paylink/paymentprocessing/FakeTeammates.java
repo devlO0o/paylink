@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Primary;
@@ -30,6 +31,8 @@ class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGa
   FraudResult fraudResult;
   Supplier<BillerResponse> billerAnswer;
   final AtomicInteger billerCalls = new AtomicInteger();
+  Supplier<BillerResponse> queryAnswer;
+  final List<String> queries = new CopyOnWriteArrayList<>();
   boolean smsIsDown;
 
   FakeTeammates(JdbcTemplate jdbc) {
@@ -41,6 +44,8 @@ class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGa
     fraudResult = new FraudResult(true, null);
     billerAnswer = () -> new BillerResponse(BillerResult.CONFIRMED, "EL-1", null);
     billerCalls.set(0);
+    queryAnswer = () -> new BillerResponse(BillerResult.TIMEOUT, null, null);
+    queries.clear();
     smsIsDown = false;
   }
 
@@ -90,6 +95,12 @@ class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGa
       BigDecimal amount) {
     billerCalls.incrementAndGet();
     return billerAnswer.get();
+  }
+
+  @Override
+  public BillerResponse query(UUID serviceId, String reference) {
+    queries.add(reference);
+    return queryAnswer.get();
   }
 
   @EventListener

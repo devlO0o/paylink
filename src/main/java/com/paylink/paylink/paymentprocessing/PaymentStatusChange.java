@@ -51,4 +51,8 @@ class PaymentStatusChange {
     this.reason = reason;
     this.changedAt = Instant.now();
   }
+
+  PaymentDetails.StatusChange toView() {
+    return new PaymentDetails.StatusChange(fromStatus, toStatus, event, reason, changedAt);
+  }
 }
