@@ -1,10 +1,12 @@
 package com.paylink.paylink.paymentprocessing;
 
+import com.paylink.paylink.accountsandwallet.Actors;
 import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.accountsandwallet.WalletService;
 import com.paylink.paylink.contract.BillerGateway;
 import com.paylink.paylink.contract.BillerResponse;
 import com.paylink.paylink.contract.BillerResult;
+import com.paylink.paylink.contract.BillerResultReceived;
 import com.paylink.paylink.contract.FeeCalculator;
 import com.paylink.paylink.contract.FraudChain;
 import com.paylink.paylink.contract.FraudResult;
@@ -12,6 +14,7 @@ import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentFailed;
 import com.paylink.paylink.contract.PaymentUnknown;
 import com.paylink.paylink.contract.WalletLookup;
+import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,10 +23,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Takes a payment through all its steps. Each status change is saved in its own transaction. */
+/**
+ * Takes a payment through all its steps. Each status change is saved in its own transaction, only
+ * refuse and refund share one.
+ */
 @Service
 class PaymentService {
 
@@ -39,12 +46,14 @@ class PaymentService {
   private final FeeCalculator fees;
   private final FraudChain fraudChain;
   private final BillerGateway billers;
+  private final AuditLog audit;
 
   // shortcut: @Lazy lets the app start without the teammates' classes, remove when they are on main
   PaymentService(IdempotencyStore idempotency, PaymentRepository payments,
       PaymentStatusChangeRepository history, TransactionTemplate transaction,
       ApplicationEventPublisher events, WalletService wallets, @Lazy WalletLookup walletLookup,
-      @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers) {
+      @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers,
+      AuditLog audit) {
     this.idempotency = idempotency;
     this.payments = payments;
     this.history = history;
@@ -55,6 +64,7 @@ class PaymentService {
     this.fees = fees;
     this.fraudChain = fraudChain;
     this.billers = billers;
+    this.audit = audit;
   }
 
   /**
@@ -110,13 +120,54 @@ class PaymentService {
     }
 
     Payment sent = changeStatus(payment, "sendToBiller", null, Payment::sendToBiller);
-    BillerResponse answer = callBiller(sent);
-    return switch (answer.result()) {
-      case CONFIRMED -> complete(sent, answer.billerReference());
-      case REFUSED -> refund(sent, answer.reason());
-      case TIMEOUT -> timeout(sent);
-      case ACCEPTED_PENDING -> sent;
-    };
+    return handleAnswer(sent, callBiller(sent));
+  }
+
+  /** The biller sent its result later, maybe more than once (hard case 6). */
+  @EventListener
+  void lateResult(BillerResultReceived late) {
+    Optional<Payment> payment = payments.findByReference(late.reference());
+    if (payment.isEmpty()) {
+      log.warn("Ignored a result for payment {}, there is no such payment", late.reference());
+      auditIgnored(late.reference(), late.response(), "there is no such payment");
+      return;
+    }
+    handleAnswer(payment.get(), late.response());
+  }
+
+  /** Does what the biller answered, or nothing if the payment already has its final result. */
+  private Payment handleAnswer(Payment payment, BillerResponse answer) {
+    try {
+      return switch (answer.result()) {
+        case CONFIRMED -> complete(payment, answer.billerReference());
+        case REFUSED -> refund(payment, answer.reason());
+        case TIMEOUT -> timeout(payment);
+        case ACCEPTED_PENDING -> currentState(payment);
+      };
+    } catch (IllegalTransitionException e) {
+      // another result was first, so this one must not move the money again
+      log.warn("Ignored a result for payment {}: {}, {}", payment.getReference(), answer,
+          e.getMessage());
+      Payment current = currentState(payment);
+      boolean opposite = current.getStatus() == PaymentStatus.COMPLETED
+          ? answer.result() == BillerResult.REFUSED
+          : answer.result() == BillerResult.CONFIRMED;
+      if (opposite) {
+        auditIgnored(current.getReference(), answer, "the payment is " + current.getStatus());
+      }
+      return current;
+    }
+  }
+
+  /** Saves a result that does not fit our payment, so a person can look into it (AC-22-D). */
+  private void auditIgnored(String reference, BillerResponse answer, String problem) {
+    transaction.executeWithoutResult(tx -> audit.record(Actors.current(), "IGNORE_BILLER_RESULT",
+        "PAYMENT", reference, "biller said " + answer.result() + " (biller reference "
+            + answer.billerReference() + ") but " + problem, null, "REFUSED"));
+  }
+
+  private Payment currentState(Payment payment) {
+    return payments.findById(payment.getId()).orElseThrow();
   }
 
   private BillerResponse callBiller(Payment payment) {
@@ -155,10 +206,13 @@ class PaymentService {
   }
 
   private Payment refund(Payment payment, String reason) {
-    changeStatus(payment, "refuse", reason, p -> p.refuse(reason));
-    Payment refunded = changeStatus(payment, "refund", reason, p -> {
-      p.refund();
-      wallets.releaseHold(p.getId());
+    // one transaction, so the payment is never left FAILED with the money still held
+    Payment refunded = transaction.execute(tx -> {
+      changeStatus(payment, "refuse", reason, p -> p.refuse(reason));
+      return changeStatus(payment, "refund", reason, p -> {
+        p.refund();
+        wallets.releaseHold(p.getId());
+      });
     });
     publish(new PaymentFailed(refunded.getId(), refunded.getCustomerId(),
         refunded.getServiceId(), refunded.getReference(), refunded.getBillAmount(),
@@ -188,7 +242,7 @@ class PaymentService {
       Consumer<Payment> change) {
     UUID id = payment.getId();
     return transaction.execute(tx -> {
-      Payment current = payments.findById(id).orElseThrow();
+      Payment current = payments.lockById(id).orElseThrow();
       PaymentStatus from = current.getStatus();
       change.accept(current);
       history.save(new PaymentStatusChange(id, from, current.getStatus(), event, reason));
