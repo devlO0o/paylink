@@ -1,5 +1,7 @@
+
 package com.paylink.paylink.billerintegration;
 
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -23,6 +25,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Tests the bill inquiry endpoint, including validation before the external biller call. */
@@ -40,7 +43,7 @@ class BillInquiryApiTest {
   @MockitoBean
   private BillerGateway billers;
 
-  @MockitoBean
+  @MockitoSpyBean
   private FeeCalculator fees;
 
   @Test
@@ -48,8 +51,9 @@ class BillInquiryApiTest {
     Map<String, String> input = Map.of("meterNumber", "123456");
     when(billers.inquire(ELECTROCO_SERVICE, input))
         .thenReturn(Optional.of(new BillInquiry(new BigDecimal("350.00"))));
-    when(fees.calculate(ELECTROCO_SERVICE, new BigDecimal("350.00")))
-        .thenReturn(new BigDecimal("2.50"));
+
+    doReturn(new BigDecimal("2.50"))
+        .when(fees).calculate(ELECTROCO_SERVICE, new BigDecimal("350.00"));
 
     mvc.perform(inquiry("123456"))
         .andExpect(status().isOk())

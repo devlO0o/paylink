@@ -35,7 +35,7 @@ class CatalogInputValidatorTest {
   private BillerLookup lookup;
 
   @Test
-  void acceptsAValidMeterAndAmount() {
+  void acceptsValidMeterAndAmount() {
     Map<String, String> input = Map.of("meterNumber", "123456");
 
     assertThatCode(() -> validator.validateInputs(ELECTROCO_SERVICE, input))
