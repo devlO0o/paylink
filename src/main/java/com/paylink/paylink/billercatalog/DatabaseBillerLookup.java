@@ -24,7 +24,9 @@ class DatabaseBillerLookup implements BillerLookup {
   public Optional<BillerRoute> find(UUID serviceId) {
     return services.findById(serviceId)
         .flatMap(service -> billers.findById(service.getBillerId())
-            .map(biller -> new BillerRoute(biller.getAdapterKey(),
-                service.isActive() && biller.isActive())));
+            .map(biller -> new BillerRoute(
+                biller.getAdapterKey(),
+                service.isActive() && biller.isActive(),
+                service.isSupportsInquiry())));
   }
 }

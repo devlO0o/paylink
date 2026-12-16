@@ -27,8 +27,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Sends each call to the adapter of the biller that owns the service, and waits at most the
- * configured time. Whatever is not clear is TIMEOUT and never REFUSED, because a refusal gives
- * the money back. There is no database transaction around a call to a biller.
+ * configured time. Whatever is not clear for a payment is TIMEOUT and never REFUSED.
+ * There is no database transaction around a call to a biller.
  */
 @Service
 @EnableConfigurationProperties(BillerSettings.class)
@@ -55,7 +55,6 @@ class RoutingBillerGateway implements BillerGateway {
       BigDecimal amount) {
     Resolved resolved = resolve(serviceId, true);
     if (resolved.adapter() == null) {
-      // the biller was not called, so it is safe to give the money back
       return new BillerResponse(BillerResult.REFUSED, null, resolved.refusal());
     }
     return withDeadline(reference, () -> resolved.adapter().pay(reference, inputValues, amount));
@@ -65,14 +64,17 @@ class RoutingBillerGateway implements BillerGateway {
   public Optional<BillInquiry> inquire(UUID serviceId, Map<String, String> inputValues) {
     Resolved resolved = resolve(serviceId, true);
     if (resolved.adapter() == null) {
-      throw new WalletException(ErrorCode.SERVICE_NOT_FOUND, resolved.refusal());
+      throw new WalletException(resolved.errorCode(), resolved.refusal());
     }
-    return resolved.adapter().inquire(inputValues);
+    if (!resolved.supportsInquiry()) {
+      throw new WalletException(
+          ErrorCode.INVALID_SERVICE, "this service does not support bill inquiry");
+    }
+    return withInquiryDeadline(() -> resolved.adapter().inquire(inputValues));
   }
 
   @Override
   public BillerResponse query(UUID serviceId, String reference) {
-    // money is held for this payment, so a disabled service is still asked
     Resolved resolved = resolve(serviceId, false);
     if (resolved.adapter() == null) {
       return NOT_SURE;
@@ -83,14 +85,17 @@ class RoutingBillerGateway implements BillerGateway {
   private Resolved resolve(UUID serviceId, boolean mustBeActive) {
     Optional<BillerRoute> route = lookup.find(serviceId);
     if (route.isEmpty()) {
-      return Resolved.refused("this service does not exist");
+      return Resolved.refused(
+          ErrorCode.SERVICE_NOT_FOUND, "this service does not exist");
     }
     if (mustBeActive && !route.get().active()) {
-      return Resolved.refused("this service is not available now");
+      return Resolved.refused(
+          ErrorCode.SERVICE_NOT_FOUND, "this service is not available now");
     }
     return adapters.find(route.get().adapterKey())
-        .map(Resolved::of)
-        .orElseGet(() -> Resolved.refused("this biller is not connected"));
+        .map(adapter -> Resolved.of(adapter, route.get().supportsInquiry()))
+        .orElseGet(() -> Resolved.refused(
+            ErrorCode.BILLER_UNAVAILABLE, "this biller is not connected"));
   }
 
   private BillerResponse withDeadline(String reference, Callable<BillerResponse> call) {
@@ -105,21 +110,45 @@ class RoutingBillerGateway implements BillerGateway {
       Thread.currentThread().interrupt();
       return NOT_SURE;
     } catch (ExecutionException e) {
-      // the biller may have taken the payment, so it is not a refusal
       log.error("Error while asking the biller about {}", reference, e.getCause());
       return NOT_SURE;
     }
   }
 
-  /** An adapter to call, or the reason why there is none. */
-  private record Resolved(BillerAdapter adapter, String refusal) {
+  private Optional<BillInquiry> withInquiryDeadline(
+      Callable<Optional<BillInquiry>> call) {
+    Future<Optional<BillInquiry>> future = executor.submit(call);
+    try {
+      return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (TimeoutException e) {
+      future.cancel(true);
+      log.warn("Biller inquiry did not answer in {}", timeout);
+      throw new WalletException(
+          ErrorCode.BILLER_UNAVAILABLE, "the biller did not answer in time");
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new WalletException(
+          ErrorCode.BILLER_UNAVAILABLE, "the biller inquiry was interrupted");
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof WalletException walletException) {
+        throw walletException;
+      }
+      log.error("Error while asking the biller for an inquiry", e.getCause());
+      throw new WalletException(
+          ErrorCode.BILLER_UNAVAILABLE, "the biller cannot answer now");
+    }
+  }
 
-    static Resolved of(BillerAdapter adapter) {
-      return new Resolved(adapter, null);
+  /** An adapter to call, or the reason and code why there is none. */
+  private record Resolved(
+      BillerAdapter adapter, String refusal, boolean supportsInquiry, ErrorCode errorCode) {
+
+    static Resolved of(BillerAdapter adapter, boolean supportsInquiry) {
+      return new Resolved(adapter, null, supportsInquiry, null);
     }
 
-    static Resolved refused(String reason) {
-      return new Resolved(null, reason);
+    static Resolved refused(ErrorCode errorCode, String reason) {
+      return new Resolved(null, reason, false, errorCode);
     }
   }
 }
