@@ -24,6 +24,13 @@ jobs:
       - name: Build, lint, test
         run: ./mvnw -B verify
 
+      - name: Coverage report
+        if: always() # also when the coverage is under the limit
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: target/site/jacoco
+
       - name: Docker images build
         env:
           PAYLINK_ADMIN_PASSWORD: ci-dummy-password # only needed so compose can read the file
