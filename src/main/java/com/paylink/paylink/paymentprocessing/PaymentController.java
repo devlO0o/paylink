@@ -2,7 +2,9 @@ package com.paylink.paylink.paymentprocessing;
 
 import com.paylink.paylink.accountsandwallet.UserPrincipal;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -22,18 +24,21 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Pays a bill and reads payments. Errors are ProblemDetail with a code, a refused payment is not an
- * error.
+ * Pays a bill, reads payments and their daily totals. Errors are ProblemDetail with a code, a
+ * refused payment is not an error.
  */
 @RestController
 class PaymentController {
 
   private final PaymentService service;
   private final PaymentReader reader;
+  private final DailyTotalsService dailyTotals;
 
-  PaymentController(PaymentService service, PaymentReader reader) {
+  PaymentController(PaymentService service, PaymentReader reader,
+      DailyTotalsService dailyTotals) {
     this.service = service;
     this.reader = reader;
+    this.dailyTotals = dailyTotals;
   }
 
   @PostMapping("/api/payments")
@@ -61,6 +66,13 @@ class PaymentController {
   PaymentDetails byReference(@AuthenticationPrincipal UserPrincipal user,
       @RequestParam String reference) {
     return reader.byReference(user, reference);
+  }
+
+  /** Only for the admin, SecurityConfig checks it for every path under /api/admin. */
+  @GetMapping("/api/admin/daily-totals")
+  DailyTotals dailyTotals(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+      LocalDate date) {
+    return dailyTotals.of(date);
   }
 
   private static void requireValid(String key, UUID customerId, PayBillRequest request) {
@@ -100,8 +112,8 @@ class PaymentController {
 
   @ExceptionHandler({MethodArgumentTypeMismatchException.class,
       MissingServletRequestParameterException.class})
-  ProblemDetail badReadRequest() {
-    return problem(HttpStatus.BAD_REQUEST, "send a valid payment id or a reference");
+  ProblemDetail badParameter() {
+    return problem(HttpStatus.BAD_REQUEST, "the id, reference or date is missing or not valid");
   }
 
   private static ProblemDetail problem(HttpStatus status, String reason) {
