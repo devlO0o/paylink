@@ -16,6 +16,11 @@ services:
   rabbitmq:
     image: rabbitmq:4-management-alpine
 
+  electroco:
+    build: ./mock-billers/electroco
+    ports:
+      - "${ELECTROCO_PORT:-9101}:9101"
+
   app:
     build: .
     ports:
@@ -26,9 +31,12 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
       PAYLINK_ADMIN_PASSWORD: ${PAYLINK_ADMIN_PASSWORD:?set PAYLINK_ADMIN_PASSWORD}
       SPRING_RABBITMQ_HOST: rabbitmq
+      PAYLINK_BILLERS_ELECTROCO_BASE_URL: http://electroco:9101
     depends_on:
       db:
         condition: service_healthy
+      electroco:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
       interval: 10s

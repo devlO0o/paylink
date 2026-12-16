@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.paylink.paylink.TestcontainersConfiguration;
 import com.paylink.paylink.contract.BillerCategory;
+import com.paylink.paylink.contract.BillerLookup;
+import com.paylink.paylink.contract.BillerRoute;
 import com.paylink.paylink.contract.ServiceCatalog;
 import com.paylink.paylink.contract.ServiceInfo;
 import com.paylink.paylink.notifications.AuditRecord;
@@ -44,6 +46,9 @@ class BillerCatalogApiTest {
 
   @Autowired
   private ServiceCatalog catalog;
+
+  @Autowired
+  private BillerLookup lookup;
 
   @Autowired
   private AuditRecordRepository auditRecords;
@@ -179,5 +184,21 @@ class BillerCatalogApiTest {
   void onlyAdminsUseTheCatalogAdmin() throws Exception {
     mvc.perform(get("/api/admin/billers").with(user("sara").roles("CUSTOMER")))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void theLookupKnowsTheAdapterOfElectroCo() {
+    assertThat(lookup.find(SEEDED_SERVICE)).contains(new BillerRoute("ELECTROCO", true));
+    assertThat(lookup.find(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void disabledServiceIsNotActiveInTheLookup() throws Exception {
+    String serviceId = newService(newBiller());
+
+    asAdmin("/api/admin/services/" + serviceId + "/disable", "").andExpect(status().isOk());
+
+    assertThat(lookup.find(UUID.fromString(serviceId)))
+        .contains(new BillerRoute("FAKE", false));
   }
 }

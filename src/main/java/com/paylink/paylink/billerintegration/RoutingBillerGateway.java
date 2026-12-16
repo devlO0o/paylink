@@ -1,0 +1,125 @@
+package com.paylink.paylink.billerintegration;
+
+import com.paylink.paylink.accountsandwallet.ErrorCode;
+import com.paylink.paylink.accountsandwallet.WalletException;
+import com.paylink.paylink.contract.BillInquiry;
+import com.paylink.paylink.contract.BillerGateway;
+import com.paylink.paylink.contract.BillerLookup;
+import com.paylink.paylink.contract.BillerResponse;
+import com.paylink.paylink.contract.BillerResult;
+import com.paylink.paylink.contract.BillerRoute;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.stereotype.Service;
+
+/**
+ * Sends each call to the adapter of the biller that owns the service, and waits at most the
+ * configured time. Whatever is not clear is TIMEOUT and never REFUSED, because a refusal gives
+ * the money back. There is no database transaction around a call to a biller.
+ */
+@Service
+@EnableConfigurationProperties(BillerSettings.class)
+class RoutingBillerGateway implements BillerGateway {
+
+  private static final Logger log = LoggerFactory.getLogger(RoutingBillerGateway.class);
+  private static final BillerResponse NOT_SURE =
+      new BillerResponse(BillerResult.TIMEOUT, null, null);
+
+  private final BillerLookup lookup;
+  private final BillerAdapterFactory adapters;
+  private final Duration timeout;
+  private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+  RoutingBillerGateway(BillerLookup lookup, BillerAdapterFactory adapters,
+      BillerSettings settings) {
+    this.lookup = lookup;
+    this.adapters = adapters;
+    this.timeout = settings.timeout();
+  }
+
+  @Override
+  public BillerResponse pay(UUID serviceId, String reference, Map<String, String> inputValues,
+      BigDecimal amount) {
+    Resolved resolved = resolve(serviceId, true);
+    if (resolved.adapter() == null) {
+      // the biller was not called, so it is safe to give the money back
+      return new BillerResponse(BillerResult.REFUSED, null, resolved.refusal());
+    }
+    return withDeadline(reference, () -> resolved.adapter().pay(reference, inputValues, amount));
+  }
+
+  @Override
+  public Optional<BillInquiry> inquire(UUID serviceId, Map<String, String> inputValues) {
+    Resolved resolved = resolve(serviceId, true);
+    if (resolved.adapter() == null) {
+      throw new WalletException(ErrorCode.SERVICE_NOT_FOUND, resolved.refusal());
+    }
+    return resolved.adapter().inquire(inputValues);
+  }
+
+  @Override
+  public BillerResponse query(UUID serviceId, String reference) {
+    // money is held for this payment, so a disabled service is still asked
+    Resolved resolved = resolve(serviceId, false);
+    if (resolved.adapter() == null) {
+      return NOT_SURE;
+    }
+    return withDeadline(reference, () -> resolved.adapter().query(reference));
+  }
+
+  private Resolved resolve(UUID serviceId, boolean mustBeActive) {
+    Optional<BillerRoute> route = lookup.find(serviceId);
+    if (route.isEmpty()) {
+      return Resolved.refused("this service does not exist");
+    }
+    if (mustBeActive && !route.get().active()) {
+      return Resolved.refused("this service is not available now");
+    }
+    return adapters.find(route.get().adapterKey())
+        .map(Resolved::of)
+        .orElseGet(() -> Resolved.refused("this biller is not connected"));
+  }
+
+  private BillerResponse withDeadline(String reference, Callable<BillerResponse> call) {
+    Future<BillerResponse> future = executor.submit(call);
+    try {
+      return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (TimeoutException e) {
+      future.cancel(true);
+      log.warn("No answer from the biller for {} in {}", reference, timeout);
+      return NOT_SURE;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return NOT_SURE;
+    } catch (ExecutionException e) {
+      // the biller may have taken the payment, so it is not a refusal
+      log.error("Error while asking the biller about {}", reference, e.getCause());
+      return NOT_SURE;
+    }
+  }
+
+  /** An adapter to call, or the reason why there is none. */
+  private record Resolved(BillerAdapter adapter, String refusal) {
+
+    static Resolved of(BillerAdapter adapter) {
+      return new Resolved(adapter, null);
+    }
+
+    static Resolved refused(String reason) {
+      return new Resolved(null, reason);
+    }
+  }
+}
