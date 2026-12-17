@@ -86,8 +86,9 @@ class PayWithRealSliceTest {
         .with(agentId == null ? customer(customerId) : agent(agentId)).with(csrf())
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .contentType(MediaType.APPLICATION_JSON).content("""
-            {"customerId": "%s", "serviceId": "%s", "inputValues": {}, "amount": %s,
-             "pin": "%s"}""".formatted(customerId, UUID.randomUUID(), amount, PIN)));
+            {"customerId": "%s", "serviceId": "00000000-0000-0000-0000-0000000000a1",
+             "inputValues": {"meterNumber": "123456"}, "amount": %s,
+             "pin": "%s"}""".formatted(customerId, amount, PIN)));
   }
 
   private BigDecimal available(UUID wallet) {
