@@ -47,8 +47,8 @@ Option B is a good step in between, for a test with a few customers. It is the s
 ## What we must fix before option C
 
 - **Only one copy of the app may run.** The retry job and the SMS job are written for one copy. With two copies the biller would be asked twice and an SMS could be sent twice. They need a lock first. So today option C gives us a safer database, but not more copies.
-- **Real secrets and a real SMS provider.** The admin password is an environment variable now, and the SMS codes are written in the log.
-- **We have not measured 100 payments per second.** Until we do, the size of the container is a guess.
+- **Real secrets and a real SMS provider.** The admin password is an environment variable now, and the SMS codes are written in the log. The secrets we share with the mock billers have a default value in `docker-compose.yml`, and everybody can read it there. Real billers need real ones.
+- **The speed in the cloud.** We measured 90 payments per second on our laptop, with the load test on the same machine. We did not measure in the cloud, so the size of the container is still a guess.
 - **Where the data may be stored.** A real wallet company has to ask this before it uses a data centre outside Egypt.
 
 ## Source
