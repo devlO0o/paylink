@@ -74,7 +74,7 @@ Get-Content $env:USERPROFILE\Desktop\paylink-deploy\deploy.log -Wait -Tail 20
 ## The database and the images
 
 - **The database is never deleted.** The script never runs `docker compose down -v` and never removes a volume. The deployment has its own compose project, `paylink-deploy`, so its database is separate from the one in your work folder.
-- **Only 2 versions of the images are kept:** the one that runs and the one before it, so a rollback needs no new build. The images of a version that failed are deleted. The Postgres and RabbitMQ images are never touched.
+- **Only 2 versions of the images are kept:** the one that runs and the one before it, so a rollback needs no new build. The images of a version that failed are deleted. The Postgres and RabbitMQ images are never touched. An image that a container still uses is kept until that container is replaced: when a new version changes nothing in a service, Docker Compose keeps its container running on the older image.
 
 ## Rollback by hand
 
