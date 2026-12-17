@@ -2,7 +2,9 @@
 package com.paylink.paylink.billerintegration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.contract.BillerResponse;
 import com.paylink.paylink.contract.BillerResult;
 import com.sun.net.httpserver.HttpServer;
@@ -19,10 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * Contract tests for PayLink's AquaCo SOAP mock.
- * The error codes below belong to our mock contract.
- */
+/** Contract tests for AquaCo payment, inquiry and status query. */
 class AquaCoAdapterTest {
 
   private static final Map<String, String> ACCOUNT =
@@ -61,6 +60,20 @@ class AquaCoAdapterTest {
         """.formatted(body);
   }
 
+  private static String fault(String code) {
+    return envelope("""
+        <soap:Fault>
+          <faultcode>soap:Client</faultcode>
+          <faultstring>Payment rejected</faultstring>
+          <detail>
+            <aq:PaymentError>
+              <aq:Code>%s</aq:Code>
+            </aq:PaymentError>
+          </detail>
+        </soap:Fault>
+        """.formatted(code));
+  }
+
   private void stub(
       int status,
       String xml,
@@ -81,7 +94,8 @@ class AquaCoAdapterTest {
       }
 
       if (contentType != null) {
-        contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+        contentType.set(
+            exchange.getRequestHeaders().getFirst("Content-Type"));
       }
 
       try {
@@ -91,6 +105,7 @@ class AquaCoAdapterTest {
       }
 
       byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);
+
       exchange.getResponseHeaders().set(
           "Content-Type", "text/xml; charset=utf-8");
 
@@ -137,19 +152,7 @@ class AquaCoAdapterTest {
 
   @Test
   void overpaymentRejectionReturnsClearRefusalReason() {
-    String response = envelope("""
-        <soap:Fault>
-          <faultcode>soap:Client</faultcode>
-          <faultstring>Payment rejected</faultstring>
-          <detail>
-            <aq:PaymentError>
-              <aq:Code>OVERPAYMENT</aq:Code>
-            </aq:PaymentError>
-          </detail>
-        </soap:Fault>
-        """);
-
-    stub(500, response);
+    stub(500, fault("OVERPAYMENT"));
 
     BillerResponse answer =
         adapter(2000).pay("P-77", ACCOUNT, AMOUNT);
@@ -161,19 +164,7 @@ class AquaCoAdapterTest {
 
   @Test
   void invalidAccountReturnsClearRefusalReason() {
-    String response = envelope("""
-        <soap:Fault>
-          <faultcode>soap:Client</faultcode>
-          <faultstring>Invalid account</faultstring>
-          <detail>
-            <aq:PaymentError>
-              <aq:Code>INVALID_ACCOUNT</aq:Code>
-            </aq:PaymentError>
-          </detail>
-        </soap:Fault>
-        """);
-
-    stub(500, response);
+    stub(500, fault("INVALID_ACCOUNT"));
 
     BillerResponse answer =
         adapter(2000).pay("P-77", ACCOUNT, AMOUNT);
@@ -185,19 +176,7 @@ class AquaCoAdapterTest {
 
   @Test
   void unknownProviderErrorIsNotTreatedAsDefinitiveRefusal() {
-    String response = envelope("""
-        <soap:Fault>
-          <faultcode>soap:Server</faultcode>
-          <faultstring>Unknown error</faultstring>
-          <detail>
-            <aq:PaymentError>
-              <aq:Code>UNKNOWN_ERROR</aq:Code>
-            </aq:PaymentError>
-          </detail>
-        </soap:Fault>
-        """);
-
-    stub(500, response);
+    stub(500, fault("UNKNOWN_ERROR"));
 
     assertThat(adapter(2000).pay("P-77", ACCOUNT, AMOUNT).result())
         .isEqualTo(BillerResult.TIMEOUT);
@@ -239,5 +218,135 @@ class AquaCoAdapterTest {
 
     assertThat(answer.result()).isEqualTo(BillerResult.REFUSED);
     assertThat(calls.get()).isZero();
+  }
+
+  @Test
+  void inquiryReturnsOutstandingBillAmount() {
+    AtomicReference<String> body = new AtomicReference<>();
+
+    String response = envelope("""
+        <aq:WaterBillInquiryResponse>
+          <aq:Status>SUCCESS</aq:Status>
+          <aq:OutstandingAmount>350.00</aq:OutstandingAmount>
+        </aq:WaterBillInquiryResponse>
+        """);
+
+    stub(200, response, 0, body, null, new AtomicInteger());
+
+    var result = adapter(2000).inquire(ACCOUNT);
+
+    assertThat(result).isPresent();
+    assertThat(result.orElseThrow().billAmount())
+        .isEqualByComparingTo("350.00");
+
+    assertThat(body.get())
+        .contains("WaterBillInquiryRequest")
+        .contains("12345678");
+  }
+
+  @Test
+  void inquiryReturnsEmptyForInvalidAccount() {
+    stub(500, fault("INVALID_ACCOUNT"));
+
+    assertThat(adapter(2000).inquire(ACCOUNT)).isEmpty();
+  }
+
+  @Test
+  void inquiryRejectsMissingAccountWithoutCallingProvider() {
+    AtomicInteger calls = new AtomicInteger();
+
+    stub(200, envelope("<aq:WaterBillInquiryResponse/>"),
+        0, null, null, calls);
+
+    assertThatThrownBy(() -> adapter(2000).inquire(Map.of()))
+        .isInstanceOf(WalletException.class);
+
+    assertThat(calls.get()).isZero();
+  }
+
+  @Test
+  void inquiryHandlesUnknownProviderError() {
+    stub(503, fault("UNKNOWN_ERROR"));
+
+    assertThatThrownBy(() -> adapter(2000).inquire(ACCOUNT))
+        .isInstanceOf(WalletException.class);
+  }
+
+  @Test
+  void inquiryRejectsMalformedXml() {
+    stub(200, "<broken-xml>");
+
+    assertThatThrownBy(() -> adapter(2000).inquire(ACCOUNT))
+        .isInstanceOf(WalletException.class);
+  }
+
+  @Test
+  void inquiryHandlesSlowProviderResponse() {
+    String response = envelope("""
+        <aq:WaterBillInquiryResponse>
+          <aq:Status>SUCCESS</aq:Status>
+          <aq:OutstandingAmount>350.00</aq:OutstandingAmount>
+        </aq:WaterBillInquiryResponse>
+        """);
+
+    stub(200, response, 1200, null, null, new AtomicInteger());
+
+    assertThatThrownBy(() -> adapter(300).inquire(ACCOUNT))
+        .isInstanceOf(WalletException.class);
+  }
+
+  @Test
+  void queryReturnsConfirmedPaymentAndOriginalReceipt() {
+    AtomicReference<String> body = new AtomicReference<>();
+
+    String response = envelope("""
+        <aq:PaymentStatusResponse>
+          <aq:Status>SUCCESS</aq:Status>
+          <aq:ReceiptNumber>AQ-R-1001</aq:ReceiptNumber>
+        </aq:PaymentStatusResponse>
+        """);
+
+    stub(200, response, 0, body, null, new AtomicInteger());
+
+    BillerResponse answer = adapter(2000).query("P-77");
+
+    assertThat(answer.result()).isEqualTo(BillerResult.CONFIRMED);
+    assertThat(answer.billerReference()).isEqualTo("AQ-R-1001");
+
+    assertThat(body.get())
+        .contains("PaymentStatusRequest")
+        .contains("P-77")
+        .doesNotContain("PayWaterBillRequest");
+  }
+
+  @Test
+  void queryReturnsOriginalRefusalReason() {
+    stub(500, fault("OVERPAYMENT"));
+
+    BillerResponse answer = adapter(2000).query("P-77");
+
+    assertThat(answer.result()).isEqualTo(BillerResult.REFUSED);
+    assertThat(answer.reason())
+        .isEqualTo("payment amount exceeds the outstanding water bill");
+  }
+
+  @Test
+  void queryKeepsUnknownPaymentUnresolved() {
+    stub(200, envelope("""
+        <aq:PaymentStatusResponse>
+          <aq:Status>UNKNOWN</aq:Status>
+        </aq:PaymentStatusResponse>
+        """));
+
+    assertThat(adapter(2000).query("P-UNKNOWN").result())
+        .isEqualTo(BillerResult.TIMEOUT);
+  }
+
+  @Test
+  void queryRejectsMalformedXml() {
+    stub(200, "<broken-xml>");
+
+    assertThat(adapter(2000).query("P-77").result())
+        .isEqualTo(BillerResult.TIMEOUT);
   }
 }

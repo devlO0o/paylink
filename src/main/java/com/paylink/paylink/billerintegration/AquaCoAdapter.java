@@ -1,6 +1,8 @@
 
 package com.paylink.paylink.billerintegration;
 
+import com.paylink.paylink.accountsandwallet.ErrorCode;
+import com.paylink.paylink.accountsandwallet.WalletException;
 import com.paylink.paylink.contract.BillInquiry;
 import com.paylink.paylink.contract.BillerResponse;
 import com.paylink.paylink.contract.BillerResult;
@@ -25,7 +27,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 
 /**
- * Talks to AquaCo through its SOAP/XML payment API.
+ * Talks to AquaCo through its SOAP/XML payment, inquiry and query API.
  * Only documented AquaCo error codes are treated as definitive refusals.
  */
 @Component
@@ -111,12 +113,99 @@ class AquaCoAdapter implements BillerAdapter {
 
   @Override
   public Optional<BillInquiry> inquire(Map<String, String> inputValues) {
-    return Optional.empty();
+    String account = inputValues == null
+        ? null : inputValues.get("accountNumber");
+
+    if (account == null || account.isBlank()) {
+      throw new WalletException(
+          ErrorCode.INVALID_SERVICE, "send the water account number");
+    }
+
+    try {
+      String body = """
+          <aq:WaterBillInquiryRequest>
+            <aq:AccountNumber>%s</aq:AccountNumber>
+          </aq:WaterBillInquiryRequest>
+          """.formatted(escapeXml(account));
+
+      HttpResponse<byte[]> response = sendSoap(body);
+      Document document = parseXml(response.body());
+
+      if ("INVALID_ACCOUNT".equals(elementText(document, "Code"))) {
+        return Optional.empty();
+      }
+
+      if (response.statusCode() == 200
+          && "SUCCESS".equals(elementText(document, "Status"))) {
+        String value = elementText(document, "OutstandingAmount");
+        if (value != null) {
+          BigDecimal amount = new BigDecimal(value);
+          if (amount.signum() > 0 && amount.scale() <= 2) {
+            return Optional.of(new BillInquiry(amount));
+          }
+        }
+      }
+
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+
+    } catch (Exception e) {
+      log.warn("AquaCo inquiry failed: {}", e.toString());
+    }
+
+    throw new WalletException(
+        ErrorCode.BILLER_UNAVAILABLE, "AquaCo cannot answer now");
   }
 
   @Override
   public BillerResponse query(String reference) {
-    return NOT_SURE;
+    if (reference == null || reference.isBlank()) {
+      return NOT_SURE;
+    }
+
+    try {
+      String body = """
+          <aq:PaymentStatusRequest>
+            <aq:PaymentReference>%s</aq:PaymentReference>
+          </aq:PaymentStatusRequest>
+          """.formatted(escapeXml(reference));
+
+      HttpResponse<byte[]> response = sendSoap(body);
+      return paymentAnswer(response.statusCode(), response.body());
+
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return NOT_SURE;
+
+    } catch (IOException | RuntimeException e) {
+      log.warn("AquaCo query failed: {}", e.toString());
+      return NOT_SURE;
+    }
+  }
+
+  private HttpResponse<byte[]> sendSoap(String body)
+      throws IOException, InterruptedException {
+
+    String xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <soap:Envelope
+            xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:aq="urn:aquaco:billing:v1">
+          <soap:Body>
+            %s
+          </soap:Body>
+        </soap:Envelope>
+        """.formatted(body);
+
+    HttpRequest request = HttpRequest.newBuilder(endpoint)
+        .timeout(timeout)
+        .header("Content-Type", "text/xml; charset=utf-8")
+        .header("Accept", "text/xml")
+        .POST(HttpRequest.BodyPublishers.ofString(
+            xml, StandardCharsets.UTF_8))
+        .build();
+
+    return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
   }
 
   private static String paymentRequest(
