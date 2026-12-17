@@ -12,6 +12,7 @@ import com.paylink.paylink.contract.FraudChain;
 import com.paylink.paylink.contract.FraudResult;
 import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentFailed;
+import com.paylink.paylink.contract.PaymentInputValidator;
 import com.paylink.paylink.contract.PaymentUnknown;
 import com.paylink.paylink.contract.WalletLookup;
 import com.paylink.paylink.notifications.AuditLog;
@@ -43,6 +44,7 @@ class PaymentService {
   private final ApplicationEventPublisher events;
   private final WalletService wallets;
   private final WalletLookup walletLookup;
+  private final PaymentInputValidator inputs;
   private final FeeCalculator fees;
   private final FraudChain fraudChain;
   private final BillerGateway billers;
@@ -53,8 +55,8 @@ class PaymentService {
   PaymentService(IdempotencyStore idempotency, PaymentRepository payments,
       PaymentStatusChangeRepository history, TransactionTemplate transaction,
       ApplicationEventPublisher events, WalletService wallets, WalletLookup walletLookup,
-      FeeCalculator fees, FraudChain fraudChain, BillerGateway billers,
-      AuditLog audit, RetryPolicy retries, Clock clock) {
+      PaymentInputValidator inputs, FeeCalculator fees, FraudChain fraudChain,
+      BillerGateway billers, AuditLog audit, RetryPolicy retries, Clock clock) {
     this.idempotency = idempotency;
     this.payments = payments;
     this.history = history;
@@ -62,6 +64,7 @@ class PaymentService {
     this.events = events;
     this.wallets = wallets;
     this.walletLookup = walletLookup;
+    this.inputs = inputs;
     this.fees = fees;
     this.fraudChain = fraudChain;
     this.billers = billers;
@@ -85,6 +88,8 @@ class PaymentService {
     if (old.isPresent()) {
       return retried(old.get());
     }
+    // a wrong meter number stops here, before anything is saved or held (AC-11-B)
+    inputs.validate(payment.getServiceId(), payment.getInputValues(), payment.getBillAmount());
 
     BigDecimal fee = fees.calculate(payment.getServiceId(), payment.getBillAmount());
     payment.addFee(fee, payment.getAgentId() == null ? BigDecimal.ZERO : fees.commission(fee));
