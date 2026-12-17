@@ -95,8 +95,11 @@ function Get-BuiltImages {
 # keeps the images of the version that runs and the one before it, for a rollback
 function Remove-OldImages {
   $keep = @(Read-Lines $Versions | Select-Object -Last 2 | ForEach-Object { Get-Short $_ })
+  # compose keeps a container whose image content did not change, so an old tag can still be in use
+  $inUse = @(& docker ps -aq | ForEach-Object { & docker inspect -f '{{.Image}}' $_ })
   & docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=$Project-*" |
     Where-Object { ($_ -split ':')[1] -notin ($keep + 'latest') } |
+    Where-Object { (& docker image inspect -f '{{.Id}}' $_) -notin $inUse } |
     ForEach-Object {
       & docker rmi $_ | Out-Null
       if ($LASTEXITCODE -eq 0) { Write-Log "removed image $_" }
