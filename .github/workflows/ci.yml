@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -35,6 +36,8 @@ jobs:
       - name: Docker images build
         env:
           PAYLINK_ADMIN_PASSWORD: ci-dummy-password # only needed so compose can read the file
+          ELECTROCO_SIGNING_SECRET: ci-dummy-electroco-secret
+          TOPUPNET_CALLBACK_SECRET: ci-dummy-topupnet-secret
         uses: docker/bake-action@v7 # builds what docker-compose.yml says
         with:
           source: .
