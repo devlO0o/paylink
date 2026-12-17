@@ -37,6 +37,8 @@ class SecurityConfig {
             .requestMatchers(HttpMethod.POST, "/api/callbacks/topupnet").permitAll()
             .requestMatchers("/actuator/health", "/api/auth/csrf", "/api/auth/login",
                 "/api/customers/register", "/api/customers/register/otp").permitAll()
+            // the API page itself: the login is on it, and every call still checks its own rule
+            .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
             .requestMatchers("/api/admin/**").hasRole("ADMIN")
             .requestMatchers("/api/restrictions/**").hasAnyRole("ADMIN", "SUPPORT")
             .requestMatchers("/api/customers/me/**", "/api/wallets/**").hasRole("CUSTOMER")
