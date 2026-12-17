@@ -6,6 +6,7 @@ import com.paylink.paylink.notifications.AuditLog;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -13,8 +14,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Public interface of the Accounts and Wallet module (module overview diagram). Each money change
@@ -34,10 +36,11 @@ public class WalletService implements WalletLookup, CustomerContacts {
   private final WalletRestrictionRepository restrictions;
   private final AuditLog audit;
   private final PasswordEncoder encoder;
+  private final TransactionTemplate tries;
 
   WalletService(CustomerRepository customers, AgentRepository agents, WalletRepository wallets,
       LedgerEntryRepository ledger, WalletRestrictionRepository restrictions, AuditLog audit,
-      PasswordEncoder encoder) {
+      PasswordEncoder encoder, TransactionTemplate transaction) {
     this.customers = customers;
     this.agents = agents;
     this.wallets = wallets;
@@ -45,6 +48,9 @@ public class WalletService implements WalletLookup, CustomerContacts {
     this.restrictions = restrictions;
     this.audit = audit;
     this.encoder = encoder;
+    // its own transaction, so a counted try stays saved even if the caller's work rolls back
+    this.tries = new TransactionTemplate(transaction.getTransactionManager());
+    this.tries.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
   /** Creates a BASIC customer and their empty wallet. Day 2 registration calls this after OTP. */
@@ -89,32 +95,51 @@ public class WalletService implements WalletLookup, CustomerContacts {
 
   /**
    * Checks the customer's payment PIN (FR-16); returns normally when it is right. The 3rd wrong PIN
-   * in a row locks it until the customer sets a new one. Runs in its own transaction, so a wrong
-   * try stays counted even if the caller rolls back.
+   * in a row locks it until the customer sets a new one. BCrypt runs while no database
+   * connection is held (load test, 17 Dec), so the caller must not open a transaction around it.
    *
    * @throws WalletException CUSTOMER_NOT_FOUND, PIN_NOT_SET, PIN_LOCKED or WRONG_PIN
    */
-  @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = WalletException.class)
   public void checkPin(UUID customerId, String pin) {
-    Customer customer = customers.lockById(customerId).orElseThrow(
+    Customer seen = customers.findById(customerId).orElseThrow(
         () -> new WalletException(ErrorCode.CUSTOMER_NOT_FOUND, "customer not found"));
-    if (!customer.hasPin()) {
+    if (!seen.hasPin()) {
       throw new WalletException(ErrorCode.PIN_NOT_SET, "set a payment PIN first");
     }
-    if (customer.getPinFailures() >= MAX_WRONG_PINS) {
+    if (seen.getPinFailures() >= MAX_WRONG_PINS) {
       throw pinLocked();
     }
-    if (pin != null && encoder.matches(pin, customer.getPinHash())) {
-      customer.setPinFailures(0);
+    boolean right = pin != null && encoder.matches(pin, seen.getPinHash());
+    if (right && seen.getPinFailures() == 0) {
       return;
+    }
+    // the refusal is returned, not thrown, so the counted try is saved
+    WalletException refusal = tries.execute(
+        status -> countPinTry(customerId, seen.getPinHash(), right));
+    if (refusal != null) {
+      throw refusal;
+    }
+  }
+
+  private WalletException countPinTry(UUID customerId, String checkedHash, boolean right) {
+    Customer customer = customers.lockById(customerId).orElseThrow();
+    if (!Objects.equals(customer.getPinHash(), checkedHash)) {
+      return new WalletException(ErrorCode.WRONG_PIN, "the PIN was just changed; try again");
+    }
+    if (customer.getPinFailures() >= MAX_WRONG_PINS) {
+      return pinLocked();
+    }
+    if (right) {
+      customer.setPinFailures(0);
+      return null;
     }
     customer.setPinFailures(customer.getPinFailures() + 1);
     auditPin("WRONG_PIN", customerId);
     if (customer.getPinFailures() >= MAX_WRONG_PINS) {
       auditPin("LOCK_PIN", customerId);
-      throw pinLocked();
+      return pinLocked();
     }
-    throw new WalletException(ErrorCode.WRONG_PIN, "wrong PIN");
+    return new WalletException(ErrorCode.WRONG_PIN, "wrong PIN");
   }
 
   private void auditPin(String action, UUID customerId) {

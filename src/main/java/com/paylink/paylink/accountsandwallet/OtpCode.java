@@ -50,6 +50,10 @@ class OtpCode {
     this.createdAt = Instant.now();
   }
 
+  UUID getId() {
+    return id;
+  }
+
   String getCodeHash() {
     return codeHash;
   }
