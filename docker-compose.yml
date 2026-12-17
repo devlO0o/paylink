@@ -64,9 +64,13 @@ services:
 
       PAYLINK_RECONCILIATION_DIRECTORY: /app/settlements
       PAYLINK_RECONCILIATION_ZONE: Africa/Cairo
+      PAYLINK_BILLERS_NETCO_OUTBOUND_DIRECTORY: /app/netco/outbound
+      PAYLINK_BILLERS_NETCO_INBOUND_DIRECTORY: /app/netco/inbound
 
     volumes:
       - ./settlements:/app/settlements:ro
+      - ./netco/outbound:/app/netco/outbound
+      - ./netco/inbound:/app/netco/inbound
 
     depends_on:
       db:
