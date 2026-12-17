@@ -31,7 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Exports one stable daily CSV batch and imports the next-morning result CSV.
  *
- * The configured directories are the file-transfer boundary. Operations must transfer each
+ * <p>The configured directories are the file-transfer boundary. Operations must transfer each
  * outbound file to NetCo and place the provider's matching result file in the inbound directory.
  */
 @Component

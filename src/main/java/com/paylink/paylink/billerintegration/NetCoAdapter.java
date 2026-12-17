@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 /**
  * Queues NetCo payments for the daily CSV batch.
  *
- * A successful insert is not a biller confirmation. Returning TIMEOUT deliberately moves the
+ * <p>A successful insert is not a biller confirmation. Returning TIMEOUT deliberately moves the
  * payment to UNKNOWN while its wallet hold remains in place. The next-day result file resolves it.
  */
 @Component
