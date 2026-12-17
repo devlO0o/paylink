@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,5 +49,22 @@ class OpenApiTest {
 
     assertThat(documented).isEqualTo(endpoints);
     mvc.perform(get("/swagger-ui/index.html").with(user("anyone"))).andExpect(status().isOk());
+  }
+
+  /** The README sends a stranger to this page first, and the login is on it. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/swagger-ui/index.html", "/v3/api-docs", "/v3/api-docs/swagger-config"})
+  void pageIsOpenWithoutLogin(String path) throws Exception {
+    mvc.perform(get(path)).andExpect(status().isOk());
+  }
+
+  @Test
+  void readmeAddressLeadsToThePage() throws Exception {
+    mvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
+  }
+
+  @Test
+  void endpointsStillNeedLogin() throws Exception {
+    mvc.perform(get("/api/billers")).andExpect(status().isUnauthorized());
   }
 }
