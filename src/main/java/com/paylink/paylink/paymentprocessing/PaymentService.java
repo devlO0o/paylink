@@ -189,17 +189,21 @@ class PaymentService {
   }
 
   private Payment complete(Payment payment, String billerReference) {
+    // before the transaction, because in it a wallet must not be read before it is locked:
+    // another payment could change it in between, and then this one fails
+    UUID feeWallet = walletLookup.feeIncomeWallet();
+    UUID agentWallet = payment.getAgentId() == null
+        ? null : walletLookup.agentWallet(payment.getAgentId());
     Payment completed = changeStatus(payment, "confirm", null, p -> {
       p.confirm(billerReference);
       wallets.captureHold(p.getId());
       // the agent's commission comes out of the fee, and the wallet refuses to add 0
       BigDecimal feeIncome = p.getFeeAmount().subtract(p.getCommissionAmount());
       if (feeIncome.signum() > 0) {
-        wallets.credit(walletLookup.feeIncomeWallet(), feeIncome, "fee of " + p.getReference());
+        wallets.credit(feeWallet, feeIncome, "fee of " + p.getReference());
       }
       if (p.getCommissionAmount().signum() > 0) {
-        wallets.credit(walletLookup.agentWallet(p.getAgentId()), p.getCommissionAmount(),
-            "commission of " + p.getReference());
+        wallets.credit(agentWallet, p.getCommissionAmount(), "commission of " + p.getReference());
       }
     });
     publish(new PaymentCompleted(completed.getId(), completed.getCustomerId(),
