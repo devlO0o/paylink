@@ -1,3 +1,4 @@
+
 package com.paylink.paylink.reconciliation;
 
 import java.util.UUID;
@@ -8,8 +9,12 @@ record ReconciliationDiscrepancy(UUID id, String reference, Kind kind, Priority 
 
   /** The types of differences in the two settlement lists. */
   enum Kind {
-    MISSING_IN_PAYLINK, MISSING_IN_BILLER, STATUS_MISMATCH, AMOUNT_MISMATCH,
-    SERVICE_MISMATCH
+    MISSING_IN_PAYLINK,
+    MISSING_IN_BILLER,
+    STATUS_MISMATCH,
+    AMOUNT_MISMATCH,
+    SERVICE_MISMATCH,
+    UNRESOLVED_PAYMENT
   }
 
   /** Support review priority. */
