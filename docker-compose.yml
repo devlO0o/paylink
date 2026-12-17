@@ -1,3 +1,4 @@
+
 services:
   db:
     image: postgres:16-alpine
@@ -15,11 +16,32 @@ services:
 
   rabbitmq:
     image: rabbitmq:4-management-alpine
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   electroco:
     build: ./mock-billers/electroco
     ports:
-      - "${ELECTROCO_PORT:-9101}:9101"
+      - "127.0.0.1:${ELECTROCO_PORT:-9101}:9101"
+    environment:
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:?set ELECTROCO_SIGNING_SECRET}
+
+  aquaco:
+    build: ./mock-billers/aquaco
+    ports:
+      - "127.0.0.1:${AQUACO_PORT:-9102}:9102"
+
+  topupnet:
+    build: ./mock-billers/topupnet
+    ports:
+      - "127.0.0.1:${TOPUPNET_PORT:-9103}:9103"
+    environment:
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:?set TOPUPNET_CALLBACK_SECRET}
+      CALLBACK_URL: http://app:8080/api/callbacks/topupnet
+      CALLBACK_DELAY_SECONDS: ${CALLBACK_DELAY_SECONDS:-120}
 
   app:
     build: .
@@ -31,12 +53,32 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
       PAYLINK_ADMIN_PASSWORD: ${PAYLINK_ADMIN_PASSWORD:?set PAYLINK_ADMIN_PASSWORD}
       SPRING_RABBITMQ_HOST: rabbitmq
+
       PAYLINK_BILLERS_ELECTROCO_BASE_URL: http://electroco:9101
+      PAYLINK_BILLERS_AQUACO_BASE_URL: http://aquaco:9102
+      PAYLINK_BILLERS_TOPUPNET_BASE_URL: http://topupnet:9103
+
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:?set ELECTROCO_SIGNING_SECRET}
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:?set TOPUPNET_CALLBACK_SECRET}
+
+      PAYLINK_RECONCILIATION_DIRECTORY: /app/settlements
+      PAYLINK_RECONCILIATION_ZONE: Africa/Cairo
+
+    volumes:
+      - ./settlements:/app/settlements:ro
+
     depends_on:
       db:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       electroco:
         condition: service_started
+      aquaco:
+        condition: service_started
+      topupnet:
+        condition: service_started
+
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
       interval: 10s
