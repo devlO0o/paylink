@@ -1,3 +1,4 @@
+
 package com.paylink.paylink.reconciliation;
 
 import com.paylink.paylink.reconciliation.ReconciliationDiscrepancy.Kind;
@@ -11,7 +12,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 
-/** Compares final payment snapshots without changing payment states or wallet balances. */
+/** Compares payment snapshots without directly changing payment states or wallet balances. */
 final class ReconciliationService {
 
   ReconciliationReport compare(LocalDate day, List<SettlementEntry> paylink,
@@ -48,18 +49,34 @@ final class ReconciliationService {
       SettlementEntry remote, List<ReconciliationDiscrepancy> differences) {
     if (local == null) {
       add(reference, Kind.MISSING_IN_PAYLINK, Priority.HIGH, local, remote, differences);
+    } else if (local.status() == SettlementEntry.Status.UNKNOWN) {
+      add(reference, Kind.UNRESOLVED_PAYMENT, Priority.HIGH, local, remote, differences);
+      if (remote != null) {
+        compareService(reference, local, remote, differences);
+        compareAmount(reference, local, remote, differences);
+      }
     } else if (remote == null) {
       add(reference, Kind.MISSING_IN_BILLER, Priority.NORMAL, local, remote, differences);
     } else {
-      if (!local.serviceId().equals(remote.serviceId())) {
-        add(reference, Kind.SERVICE_MISMATCH, Priority.HIGH, local, remote, differences);
-      }
+      compareService(reference, local, remote, differences);
       if (local.status() != remote.status()) {
         add(reference, Kind.STATUS_MISMATCH, Priority.HIGH, local, remote, differences);
       }
-      if (local.billAmount().compareTo(remote.billAmount()) != 0) {
-        add(reference, Kind.AMOUNT_MISMATCH, Priority.HIGH, local, remote, differences);
-      }
+      compareAmount(reference, local, remote, differences);
+    }
+  }
+
+  private static void compareService(String reference, SettlementEntry local,
+      SettlementEntry remote, List<ReconciliationDiscrepancy> differences) {
+    if (!local.serviceId().equals(remote.serviceId())) {
+      add(reference, Kind.SERVICE_MISMATCH, Priority.HIGH, local, remote, differences);
+    }
+  }
+
+  private static void compareAmount(String reference, SettlementEntry local,
+      SettlementEntry remote, List<ReconciliationDiscrepancy> differences) {
+    if (local.billAmount().compareTo(remote.billAmount()) != 0) {
+      add(reference, Kind.AMOUNT_MISMATCH, Priority.HIGH, local, remote, differences);
     }
   }
 

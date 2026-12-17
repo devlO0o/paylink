@@ -1,3 +1,4 @@
+
 package com.paylink.paylink.reconciliation;
 
 import java.math.BigDecimal;
@@ -5,12 +6,12 @@ import java.math.RoundingMode;
 import java.util.Objects;
 import java.util.UUID;
 
-/** A final bill payment in a settlement or the local payment projection. */
+/** A payment in a settlement or the local payment projection. */
 record SettlementEntry(String reference, UUID serviceId, BigDecimal billAmount, Status status) {
 
-  /** Final settlement statuses. */
+  /** Payment statuses used during reconciliation. */
   enum Status {
-    COMPLETED, FAILED
+    COMPLETED, FAILED, UNKNOWN
   }
 
   SettlementEntry {

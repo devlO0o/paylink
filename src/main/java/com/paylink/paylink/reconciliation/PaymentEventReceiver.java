@@ -1,3 +1,4 @@
+
 package com.paylink.paylink.reconciliation;
 
 import com.paylink.paylink.contract.PaymentEvent;
@@ -8,27 +9,43 @@ import org.springframework.amqp.rabbit.annotation.Exchange;
 import org.springframework.amqp.rabbit.annotation.Queue;
 import org.springframework.amqp.rabbit.annotation.QueueBinding;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
-/** Keeps reconciliation's own list of finished payments, for the nightly check. */
+/** Tracks finished and unresolved payments for reconciliation. */
 @Component("reconciliationEventReceiver")
 class PaymentEventReceiver {
 
   private final FinishedPaymentRepository payments;
+  private final PendingPaymentStore pending;
+  private final JdbcTemplate jdbc;
 
-  PaymentEventReceiver(FinishedPaymentRepository payments) {
+  PaymentEventReceiver(FinishedPaymentRepository payments,
+      PendingPaymentStore pending, JdbcTemplate jdbc) {
     this.payments = payments;
+    this.pending = pending;
+    this.jdbc = jdbc;
   }
 
+  @Transactional
   @RabbitListener(bindings = @QueueBinding(
       value = @Queue(name = "reconciliation", durable = "true", arguments = {
           @Argument(name = "x-dead-letter-exchange", value = ""),
           @Argument(name = "x-dead-letter-routing-key", value = PaymentEvent.DEAD_LETTERS)}),
       exchange = @Exchange(name = PaymentEvent.EXCHANGE, type = ExchangeTypes.FANOUT)))
   void on(PaymentEvent event) {
-    // an unknown payment is not finished, its result comes in a later event
-    if (event.type() != PaymentEventType.UNKNOWN && !payments.existsById(event.paymentId())) {
-      payments.save(new FinishedPayment(event));
+    jdbc.execute("LOCK TABLE reconciliation_pending IN SHARE ROW EXCLUSIVE MODE");
+
+    if (event.type() == PaymentEventType.UNKNOWN) {
+      pending.remember(event);
+      return;
     }
+
+    if (!payments.existsById(event.paymentId())) {
+      payments.saveAndFlush(new FinishedPayment(event));
+    }
+
+    pending.remove(event.paymentId());
   }
 }
