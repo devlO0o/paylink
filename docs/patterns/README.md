@@ -1,0 +1,13 @@
+# Design patterns
+
+Where each design pattern is in the code. The 5 patterns the brief asks for each have a note in this folder, with the problem, the code before, the AI prompt and answer, our critique and the final code. Adapter and Factory are also in the code, but have no note yet.
+
+| Pattern | Problem it solves | Folder | Main classes | Note |
+|---|---|---|---|---|
+| State | A payment has 8 states, and only 9 of the 56 state and event pairs are allowed | [`paymentprocessing/`](../../src/main/java/com/paylink/paylink/paymentprocessing) | `PaymentState` and one class per state, from `InitiatedState` to `RefundedState`; `Payment` | [state.md](state.md) |
+| Command | Ask the biller again after 1, 5 and 15 minutes, apart from what one try does | [`paymentprocessing/`](../../src/main/java/com/paylink/paylink/paymentprocessing) | `RetryableCommand`, `RequeryPaymentCommand`, `RetryScheduler`, `RetryPolicy` | [command.md](command.md) |
+| Strategy | A fixed, percentage or two-step fee, and a promotion that can wrap any of them | [`feesandcommissions/`](../../src/main/java/com/paylink/paylink/feesandcommissions) | `FeeStrategy`, `FixedFeeStrategy`, `PercentageFeeStrategy`, `TieredFeeStrategy`, `PromotionFeeStrategy`, used by `FeeService` | [strategy.md](strategy.md) |
+| Chain of Responsibility | Four fraud rules in a fixed order, and the first refusal stops the payment | [`fraudchecks/`](../../src/main/java/com/paylink/paylink/fraudchecks) | `FraudCheckHandler`, `BlockedAccountCheck`, `AmountLimitCheck`, `DailyLimitCheck`, `VelocityCheck`, built by `FraudCheckService` | [chain-of-responsibility.md](chain-of-responsibility.md) |
+| Observer | A finished payment reaches notifications and reconciliation without knowing them | [`contract/`](../../src/main/java/com/paylink/paylink/contract), [`messaging/`](../../src/main/java/com/paylink/paylink/messaging), [`notifications/`](../../src/main/java/com/paylink/paylink/notifications), [`reconciliation/`](../../src/main/java/com/paylink/paylink/reconciliation) | `PaymentCompleted`, `PaymentFailed`, `PaymentUnknown`; `PaymentEventListener` and `OutboxRelay` send them to RabbitMQ as a `PaymentEvent`; a `PaymentEventReceiver` in notifications and one in reconciliation | [observer.md](observer.md) |
+| Adapter | Each biller speaks its own protocol: JSON, SOAP-style XML, or JSON with a later callback | [`billerintegration/`](../../src/main/java/com/paylink/paylink/billerintegration) | `BillerAdapter`, `ElectroCoAdapter`, `AquaCoAdapter`, `TopUpNetAdapter` | no note yet |
+| Factory | Pick the adapter of a biller by its key in the catalog | [`billerintegration/`](../../src/main/java/com/paylink/paylink/billerintegration) | `BillerAdapterFactory`, used by `RoutingBillerGateway` | no note yet |
