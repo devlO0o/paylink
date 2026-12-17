@@ -27,7 +27,7 @@ services:
     ports:
       - "127.0.0.1:${ELECTROCO_PORT:-9101}:9101"
     environment:
-      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:?set ELECTROCO_SIGNING_SECRET}
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-mock-only-electroco-secret}
 
   aquaco:
     build: ./mock-billers/aquaco
@@ -39,7 +39,7 @@ services:
     ports:
       - "127.0.0.1:${TOPUPNET_PORT:-9103}:9103"
     environment:
-      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:?set TOPUPNET_CALLBACK_SECRET}
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-mock-only-topupnet-secret}
       CALLBACK_URL: http://app:8080/api/callbacks/topupnet
       CALLBACK_DELAY_SECONDS: ${CALLBACK_DELAY_SECONDS:-120}
 
@@ -58,8 +58,9 @@ services:
       PAYLINK_BILLERS_AQUACO_BASE_URL: http://aquaco:9102
       PAYLINK_BILLERS_TOPUPNET_BASE_URL: http://topupnet:9103
 
-      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:?set ELECTROCO_SIGNING_SECRET}
-      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:?set TOPUPNET_CALLBACK_SECRET}
+      # the defaults are only for the mocks, they must be the same as in the mock above
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-mock-only-electroco-secret}
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-mock-only-topupnet-secret}
 
       PAYLINK_RECONCILIATION_DIRECTORY: /app/settlements
       PAYLINK_RECONCILIATION_ZONE: Africa/Cairo
