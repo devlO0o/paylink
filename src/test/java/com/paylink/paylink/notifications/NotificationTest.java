@@ -117,8 +117,9 @@ class NotificationTest {
     return mvc.perform(post("/api/payments").with(customer(customerId)).with(csrf())
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .contentType(MediaType.APPLICATION_JSON).content("""
-            {"serviceId": "%s", "inputValues": {}, "amount": 350.00, "pin": "%s"}"""
-            .formatted(UUID.randomUUID(), PIN)));
+            {"serviceId": "00000000-0000-0000-0000-0000000000a1",
+             "inputValues": {"meterNumber": "123456"}, "amount": 350.00, "pin": "%s"}"""
+            .formatted(PIN)));
   }
 
   private Map<String, Object> payment() {

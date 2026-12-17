@@ -9,6 +9,7 @@ import com.paylink.paylink.contract.FeeCalculator;
 import com.paylink.paylink.contract.FraudChain;
 import com.paylink.paylink.contract.FraudResult;
 import com.paylink.paylink.contract.PaymentCompleted;
+import com.paylink.paylink.contract.PaymentInputValidator;
 import com.paylink.paylink.contract.WalletLookup;
 import java.math.BigDecimal;
 import java.util.List;
@@ -23,7 +24,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Simple fakes for the parts our teammates did not finish yet. Each test sets the answers. */
 @Primary // wins over the real classes once they are in main
-class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGateway {
+class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGateway,
+    PaymentInputValidator {
 
   private final JdbcTemplate jdbc;
 
@@ -101,6 +103,15 @@ class FakeTeammates implements WalletLookup, FeeCalculator, FraudChain, BillerGa
   public BillerResponse query(UUID serviceId, String reference) {
     queries.add(reference);
     return queryAnswer.get();
+  }
+
+  /** Accepts everything, so the tests can pay for any service. InputCheckTest has the real one. */
+  @Override
+  public void validate(UUID serviceId, Map<String, String> inputValues, BigDecimal amount) {
+  }
+
+  @Override
+  public void validateInputs(UUID serviceId, Map<String, String> inputValues) {
   }
 
   @EventListener

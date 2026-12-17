@@ -12,6 +12,7 @@ import com.paylink.paylink.contract.FraudChain;
 import com.paylink.paylink.contract.FraudResult;
 import com.paylink.paylink.contract.PaymentCompleted;
 import com.paylink.paylink.contract.PaymentFailed;
+import com.paylink.paylink.contract.PaymentInputValidator;
 import com.paylink.paylink.contract.PaymentUnknown;
 import com.paylink.paylink.contract.WalletLookup;
 import com.paylink.paylink.notifications.AuditLog;
@@ -23,7 +24,6 @@ import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,6 +44,7 @@ class PaymentService {
   private final ApplicationEventPublisher events;
   private final WalletService wallets;
   private final WalletLookup walletLookup;
+  private final PaymentInputValidator inputs;
   private final FeeCalculator fees;
   private final FraudChain fraudChain;
   private final BillerGateway billers;
@@ -51,12 +52,11 @@ class PaymentService {
   private final RetryPolicy retries;
   private final Clock clock;
 
-  // shortcut: @Lazy lets the app start without the teammates' classes, remove when they are on main
   PaymentService(IdempotencyStore idempotency, PaymentRepository payments,
       PaymentStatusChangeRepository history, TransactionTemplate transaction,
-      ApplicationEventPublisher events, WalletService wallets, @Lazy WalletLookup walletLookup,
-      @Lazy FeeCalculator fees, @Lazy FraudChain fraudChain, @Lazy BillerGateway billers,
-      AuditLog audit, RetryPolicy retries, Clock clock) {
+      ApplicationEventPublisher events, WalletService wallets, WalletLookup walletLookup,
+      PaymentInputValidator inputs, FeeCalculator fees, FraudChain fraudChain,
+      BillerGateway billers, AuditLog audit, RetryPolicy retries, Clock clock) {
     this.idempotency = idempotency;
     this.payments = payments;
     this.history = history;
@@ -64,6 +64,7 @@ class PaymentService {
     this.events = events;
     this.wallets = wallets;
     this.walletLookup = walletLookup;
+    this.inputs = inputs;
     this.fees = fees;
     this.fraudChain = fraudChain;
     this.billers = billers;
@@ -87,6 +88,8 @@ class PaymentService {
     if (old.isPresent()) {
       return retried(old.get());
     }
+    // a wrong meter number stops here, before anything is saved or held (AC-11-B)
+    inputs.validate(payment.getServiceId(), payment.getInputValues(), payment.getBillAmount());
 
     BigDecimal fee = fees.calculate(payment.getServiceId(), payment.getBillAmount());
     payment.addFee(fee, payment.getAgentId() == null ? BigDecimal.ZERO : fees.commission(fee));
@@ -191,17 +194,21 @@ class PaymentService {
   }
 
   private Payment complete(Payment payment, String billerReference) {
+    // before the transaction, because in it a wallet must not be read before it is locked:
+    // another payment could change it in between, and then this one fails
+    UUID feeWallet = walletLookup.feeIncomeWallet();
+    UUID agentWallet = payment.getAgentId() == null
+        ? null : walletLookup.agentWallet(payment.getAgentId());
     Payment completed = changeStatus(payment, "confirm", null, p -> {
       p.confirm(billerReference);
       wallets.captureHold(p.getId());
       // the agent's commission comes out of the fee, and the wallet refuses to add 0
       BigDecimal feeIncome = p.getFeeAmount().subtract(p.getCommissionAmount());
       if (feeIncome.signum() > 0) {
-        wallets.credit(walletLookup.feeIncomeWallet(), feeIncome, "fee of " + p.getReference());
+        wallets.credit(feeWallet, feeIncome, "fee of " + p.getReference());
       }
       if (p.getCommissionAmount().signum() > 0) {
-        wallets.credit(walletLookup.agentWallet(p.getAgentId()), p.getCommissionAmount(),
-            "commission of " + p.getReference());
+        wallets.credit(agentWallet, p.getCommissionAmount(), "commission of " + p.getReference());
       }
     });
     publish(new PaymentCompleted(completed.getId(), completed.getCustomerId(),
