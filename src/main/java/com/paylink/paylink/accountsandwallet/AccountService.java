@@ -9,8 +9,12 @@ import java.util.regex.Pattern;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** Day 2 account features: registration, login, PIN, upgrades, staff logins, restrictions. */
+/**
+ * Day 2 account features: registration, login, PIN, upgrades, staff logins, restrictions. BCrypt
+ * takes about 0.1 s, so it always runs before the short transaction that saves, never inside it.
+ */
 @Service
 class AccountService {
 
@@ -30,10 +34,12 @@ class AccountService {
   private final WalletRestrictionRepository restrictions;
   private final PasswordEncoder encoder;
   private final AuditLog audit;
+  private final TransactionTemplate transaction;
 
   AccountService(WalletService wallets, OtpService otp, CustomerRepository customers,
       UserAccountRepository users, UpgradeRequestRepository upgrades,
-      WalletRestrictionRepository restrictions, PasswordEncoder encoder, AuditLog audit) {
+      WalletRestrictionRepository restrictions, PasswordEncoder encoder, AuditLog audit,
+      TransactionTemplate transaction) {
     this.wallets = wallets;
     this.otp = otp;
     this.customers = customers;
@@ -42,11 +48,11 @@ class AccountService {
     this.restrictions = restrictions;
     this.encoder = encoder;
     this.audit = audit;
+    this.transaction = transaction;
   }
 
   // ---------------------------------------------------------------- registration and login
 
-  @Transactional
   void sendRegistrationOtp(String phone) {
     requirePhone(phone);
     requireNewPhone(phone);
@@ -54,7 +60,6 @@ class AccountService {
   }
 
   /** FR-01: after a valid OTP, creates the customer, its wallet and its login together. */
-  @Transactional
   Customer register(String phone, String code, String name, String password) {
     requirePhone(phone);
     if (name == null || name.isBlank() || name.length() > 255) {
@@ -63,13 +68,14 @@ class AccountService {
     requirePassword(password);
     requireNewPhone(phone);
     otp.verify(phone, OtpPurpose.REGISTER, code);
-    Customer customer = wallets.createCustomer(name.trim(), phone);
-    users.save(new UserAccount(phone, encoder.encode(password), Role.CUSTOMER, customer.getId(),
-        null));
-    return customer;
+    String hash = encoder.encode(password);
+    return transaction.execute(status -> {
+      Customer customer = wallets.createCustomer(name.trim(), phone);
+      users.save(new UserAccount(phone, hash, Role.CUSTOMER, customer.getId(), null));
+      return customer;
+    });
   }
 
-  @Transactional(readOnly = true)
   UserPrincipal authenticate(String login, String password) {
     UserAccount user = login == null ? null : users.findByLogin(login).orElse(null);
     if (user == null || password == null || !encoder.matches(password, user.getPasswordHash())) {
@@ -81,21 +87,22 @@ class AccountService {
 
   // ---------------------------------------------------------------- PIN (FR-02)
 
-  @Transactional
   void sendPinOtp(UUID customerId) {
     otp.issue(wallets.getCustomer(customerId).getPhone(), OtpPurpose.PIN);
   }
 
-  @Transactional
   void setPin(UUID customerId, String code, String pin) {
     if (pin == null || !PIN.matcher(pin).matches()) {
       throw new WalletException(ErrorCode.INVALID_PIN, "PIN must be exactly 4 digits");
     }
     Customer customer = wallets.getCustomer(customerId);
     otp.verify(customer.getPhone(), OtpPurpose.PIN, code);
-    customer.setPinHash(encoder.encode(pin));
-    audit.record(Actors.current(), "SET_PIN", "CUSTOMER", customerId.toString(), null, null,
-        "SUCCESS");
+    String hash = encoder.encode(pin);
+    transaction.executeWithoutResult(status -> {
+      customers.lockById(customerId).orElseThrow().setPinHash(hash);
+      audit.record(Actors.current(), "SET_PIN", "CUSTOMER", customerId.toString(), null, null,
+          "SUCCESS");
+    });
   }
 
   // ---------------------------------------------------------------- upgrade (AC-02-C)
@@ -144,21 +151,21 @@ class AccountService {
 
   // ---------------------------------------------------------------- staff and agent logins
 
-  @Transactional
   UserAccount createStaff(String login, String password, String role) {
     Role parsed = STAFF_ROLES.stream().filter(r -> r.name().equals(role)).findFirst()
         .orElseThrow(() -> new WalletException(ErrorCode.INVALID_ROLE,
             "role must be SUPPORT, ADMIN or FINANCE"));
     requireNewStaffLogin(login);
     requirePassword(password);
-    UserAccount user = users.save(new UserAccount(login, encoder.encode(password), parsed, null,
-        null));
-    audit.record(Actors.current(), "CREATE_USER", "USER", user.getId().toString(),
-        parsed + " " + login, null, "SUCCESS");
-    return user;
+    String hash = encoder.encode(password);
+    return transaction.execute(status -> {
+      UserAccount user = users.save(new UserAccount(login, hash, parsed, null, null));
+      audit.record(Actors.current(), "CREATE_USER", "USER", user.getId().toString(),
+          parsed + " " + login, null, "SUCCESS");
+      return user;
+    });
   }
 
-  @Transactional
   UserAccount createAgentLogin(String shopName, String terminalId, String login,
       String password) {
     if (shopName == null || shopName.isBlank() || terminalId == null || terminalId.isBlank()) {
@@ -166,12 +173,15 @@ class AccountService {
     }
     requireNewStaffLogin(login);
     requirePassword(password);
-    Agent agent = wallets.createAgent(shopName.trim(), terminalId.trim());
-    UserAccount user = users.save(new UserAccount(login, encoder.encode(password), Role.AGENT,
-        null, agent.getId()));
-    audit.record(Actors.current(), "CREATE_USER", "USER", user.getId().toString(),
-        "AGENT " + login, null, "SUCCESS");
-    return user;
+    String hash = encoder.encode(password);
+    return transaction.execute(status -> {
+      Agent agent = wallets.createAgent(shopName.trim(), terminalId.trim());
+      UserAccount user = users.save(new UserAccount(login, hash, Role.AGENT, null,
+          agent.getId()));
+      audit.record(Actors.current(), "CREATE_USER", "USER", user.getId().toString(),
+          "AGENT " + login, null, "SUCCESS");
+      return user;
+    });
   }
 
   // ---------------------------------------------------------------- restrictions (FR-09)
