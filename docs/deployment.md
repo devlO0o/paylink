@@ -81,13 +81,16 @@ Get-Content $env:USERPROFILE\Desktop\paylink-deploy\deploy.log -Wait -Tail 20
 The script does this by itself after a failed health check. To go back to an older version yourself, for example `1a2b3c4`, whose images are still there:
 
 ```powershell
-cd $env:USERPROFILE\Desktop\paylink-deploy\repo
+cd $env:USERPROFILE\Desktop\paylink-deploy
+Get-Content versions.txt -Tail 1 | Add-Content failed.txt
+cd repo
 git checkout --detach 1a2b3c4
 foreach ($i in 'app', 'electroco', 'aquaco', 'topupnet') { docker tag "paylink-deploy-${i}:1a2b3c4" "paylink-deploy-$i" }
 docker compose -p paylink-deploy --env-file ..\secrets.env up -d --wait --no-build
+git rev-parse HEAD | Add-Content ..\versions.txt
 ```
 
-Then add its full commit id as the last line of `versions.txt`, so the script knows what runs.
+The second line writes the bad version, the one that runs now, into `failed.txt`. Don't skip it: the bad version passed the health check, so it isn't in `failed.txt` yet, and without that line the script would deploy it again a minute later. The last line tells the script which version runs now.
 
 ## Test it
 
